@@ -5,7 +5,7 @@
 прогонов — в [STATE.md](STATE.md), история версий — в [CHANGELOG.md](../CHANGELOG.md),
 планы и бэклог — в [PLAN.md](PLAN.md) и [ROADMAP.md](ROADMAP.md).
 
-**Текущая версия:** 0.40.0 · тесты ядра: 613/613 · Node ≥ 22, ESM · Electron 45
+**Текущая версия:** 0.41.0 · тесты ядра: 613/613 · Node ≥ 22, ESM · Electron 45
 
 ---
 
