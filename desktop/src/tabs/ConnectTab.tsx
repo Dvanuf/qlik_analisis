@@ -50,9 +50,10 @@ function NtlmLoginBlock(props: { loginUrl: string; onNote: (t: string) => void; 
   const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [noteErr, setNoteErr] = useState(false);
 
   async function login() {
-    if (!user.trim() || !pass) { setNote('Введите логин и пароль.'); return; }
+    if (!user.trim() || !pass) { setNote('Введите логин и пароль.'); setNoteErr(true); return; }
     setBusy(true);
     setNote('');
     try {
@@ -64,13 +65,19 @@ function NtlmLoginBlock(props: { loginUrl: string; onNote: (t: string) => void; 
         insecure: true,
       }) as { ok: boolean; host?: string; note?: string; error?: string };
       if (res.ok) {
-        props.onNote(res.note ?? `NTLM-аутентификация прошла (${res.host ?? ''})`);
+        const okNote = res.note ?? `NTLM-аутентификация прошла (${res.host ?? ''})`;
+        // Результат — рядом с полями логина, а не только в свёрнутом блоке QRS.
+        setNote(okNote);
+        setNoteErr(false);
+        props.onNote(okNote);
         props.onDone();
       } else {
         setNote(res.error ?? 'Неизвестная ошибка NTLM-входа.');
+        setNoteErr(true);
       }
     } catch (err) {
       setNote(`Ошибка NTLM-входа: ${String(err)}`);
+      setNoteErr(true);
     }
     setBusy(false);
   }
@@ -111,7 +118,7 @@ function NtlmLoginBlock(props: { loginUrl: string; onNote: (t: string) => void; 
           Войти
         </button>
       </div>
-      {note && <div className="muted small">{note}</div>}
+      {note && <div className={`small ${noteErr ? 'err' : 'ok'}`}>{note}</div>}
     </div>
   );
 }

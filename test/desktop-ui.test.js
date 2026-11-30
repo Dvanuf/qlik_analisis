@@ -23,7 +23,7 @@ const STYLES = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'styles.css'),
 
 test('App: тосты — showToast есть, тихие exportNote-строки убраны', () => {
   assert.ok(APP.includes('function showToast('), 'нет функции showToast');
-  assert.ok(APP.includes('className={`toast on ${toast.kind}`'), 'тост не рендерится');
+  assert.ok(APP.includes('toast on ${toast.kind}'), 'тост не рендерится');
   assert.ok(APP.includes('window.setTimeout(() => setToast(null)'), 'тост не скрывается по таймеру');
   // Тихие строки заменены: state exportNote больше не существует.
   assert.ok(!APP.includes('exportNote'), 'в App остался exportNote');
@@ -365,4 +365,22 @@ test('App: подсказки вкладок обещают только реа�
   assert.ok(APP.includes('TAB_HOTKEYS'), 'нет карты реальных клавиш');
   assert.ok(APP.includes('TAB_HOTKEYS[id]'), 'подсказка не берётся из карты клавиш');
   assert.ok(!APP.includes('· Ctrl+${'), 'подсказка с выдуманным номером клавиши осталась');
+});
+
+test('App: ошибки видны отовсюду — тост ⟳ с переходом и панель переанализа', () => {
+  // Регрессия (аудит B-группа): ⟳ молчал при отказе — ошибка была видна
+  // только на «Подключении»; ошибка переанализа исчезала вместе с тостом.
+  assert.ok(APP.includes("showToast(`Не удалось загрузить список приложений: ${res.error}`, 'err', true)"),
+    '⟳ не показывает красный тост');
+  assert.ok(APP.includes("toast.go ? () => { setTab('connect'); setToast(null); } : undefined"),
+    'тост без перехода на «Подключение»');
+  assert.ok(APP.includes('reanalyzeError'), 'нет постоянной панели ошибки переанализа');
+  assert.ok(APP.includes('role="alert"') && APP.includes('Повторить'), 'панель без «Повторить»');
+  assert.ok(STYLES.includes('.toast--go'), 'нет стиля кликабельного тоста');
+});
+
+test('ConnectTab: результат NTLM показывается рядом с полями логина', () => {
+  const CONNECT_TAB = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'tabs', 'ConnectTab.tsx'), 'utf8');
+  assert.ok(CONNECT_TAB.includes('setNote(okNote)'), 'успех NTLM не показан у полей');
+  assert.ok(CONNECT_TAB.includes('noteErr'), 'ошибка NTLM без красного оформления');
 });

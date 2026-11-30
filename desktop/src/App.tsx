@@ -306,13 +306,17 @@ export default function App() {
   const [sessionAt, setSessionAt] = useState<string | null>(null);
   // Ошибка авторизации (403) — предлагаем обновить сессию.
   const [sessionError, setSessionError] = useState<string | null>(null);
+  // Ошибка переанализа — постоянная панель (тост исчезает через 5 секунд,
+  // а пользователь должен видеть, почему данные не обновились).
+  const [reanalyzeError, setReanalyzeError] = useState<{ appId: string; message: string } | null>(null);
   const [batch, setBatch] = useState<{ results: BatchItem[]; totals: BatchTotals } | null>(null);
   // Ход анализа одного приложения: какие этапы уже пройдены.
   const [analyzeStage, setAnalyzeStage] = useState<AnalyzeProgress | null>(null);
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [batchRunning, setBatchRunning] = useState(false);
   // Всплывающее уведомление: результат экспорта, сохранения, копирования.
-  const [toast, setToast] = useState<{ text: string; kind: string; at: number } | null>(null);
+  // go: клик по тосту открывает «Подключение» (ошибка ⟳ видна с любой вкладки).
+  const [toast, setToast] = useState<{ text: string; kind: string; at: number; go?: boolean } | null>(null);
   const toastTimer = useRef<number | null>(null);
   // Настройки правил: отключения, важность, пороги, исключения, подавления.
   const [rulesConfig, setRulesConfig] = useState<RulesConfig | null>(null);
@@ -351,11 +355,11 @@ export default function App() {
    * Вид сообщения определяется автоматически: «Не удалось …» — ошибка,
    * остальное — успех; точный вид можно задать вторым аргументом.
    */
-  function showToast(text: string, kind?: 'ok' | 'err' | 'info') {
+  function showToast(text: string, kind?: 'ok' | 'err' | 'info', go?: boolean) {
     // Вид тоста: явный kind, иначе маркеры ошибки (аудит B7 — «Ошибка NTLM…»
     // и «История недоступна…» раньше показывались зелёными как успех).
     const k = kind ?? (/^(Не удалось|Ошибка|Нет доступа|История недоступна)/.test(text) ? 'err' : 'ok');
-    setToast({ text, kind: k, at: Date.now() });
+    setToast({ text, kind: k, at: Date.now(), go });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 5500);
   }
@@ -609,6 +613,9 @@ export default function App() {
         if (isAuthError(res.error)) {
           setSessionError('Хаб отклонил запрос списка приложений (403) — сессия истекла или не получена.');
         }
+        // ⟳ в шапке виден с любой вкладки: отказ нельзя показывать только
+        // на «Подключении». Клик по тосту открывает её.
+        showToast(`Не удалось загрузить список приложений: ${res.error}`, 'err', true);
       }
     } catch (err) {
       setDoctorSteps([{ name: 'Список приложений', status: 'FAIL', detail: String(err) }]);
@@ -690,11 +697,12 @@ export default function App() {
         gitlab: await window.qa.gitlabConfigGet().catch(() => ({})),
       });
       setAnalysis(res);
+      setReanalyzeError(null);
       // «Открыть»/«анализ» из сводных представлений — это детальный разбор
       // находок; на «Оценку» переводит основной анализ приложения.
       setTab('analysis');
     } catch (err) {
-      showToast(`Не удалось проанализировать приложение: ${String(err)}`);
+      setReanalyzeError({ appId: targetAppId, message: String(err) });
       setTab('summary');
     }
     setBusy('');
@@ -909,7 +917,7 @@ export default function App() {
       if (!baseline) return;
       const current = await window.qa.historyLatest({ appId: baseline.appId });
       if (!current || current.id === baselineId) {
-        showToast('Нет более нового прогона для сравнения.');
+        showToast('Нет более нового прогона для сравнения.', 'info');
         return;
       }
       const cmp = await window.qa.historyCompare({ baselineId, currentId: current.id });
@@ -1185,9 +1193,30 @@ export default function App() {
 
       <div className="wrap">
       {busy && <div className="busy">{busy}</div>}
+      {reanalyzeError && (
+        <div className="busy reanalyze-error" role="alert">
+          <span>
+            Не удалось проанализировать «{reanalyzeError.appId}»: {reanalyzeError.message}
+          </span>
+          <span className="grow" />
+          <button
+            className="small"
+            onClick={() => { const id = reanalyzeError.appId; setReanalyzeError(null); void analyzeAppById(id); }}
+          >
+            Повторить
+          </button>
+          <button className="small" onClick={() => setReanalyzeError(null)}>Закрыть</button>
+        </div>
+      )}
       {/* Всплывающее уведомление: результат экспорта, копирования, ошибки. */}
       {toast && (
-        <div key={toast.at} className={`toast on ${toast.kind}`} role="status">
+        <div
+          key={toast.at}
+          className={`toast on ${toast.kind}${toast.go ? ' toast--go' : ''}`}
+          role="status"
+          onClick={toast.go ? () => { setTab('connect'); setToast(null); } : undefined}
+          title={toast.go ? 'Открыть вкладку «Подключение»' : undefined}
+        >
           {toast.text}
         </div>
       )}
