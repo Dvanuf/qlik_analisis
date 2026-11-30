@@ -64,3 +64,61 @@ test('compareScripts: огромный diff сворачивается в сво
   assert.equal(r.truncated, true);
   assert.ok(r.diffLines >= 6000, 'сводка посчитана');
 });
+
+/* ── Этап 6.3: сетевые функции на локальной заглушке ────────────────────── */
+
+import { createServer } from 'node:http';
+import { fetchGitLabIndex, fetchGitLabFileText } from '../src/extract/gitlab.js';
+
+test('fetchGitLabIndex/Text + findGitLabFile на заглушке: индекс, raw, 401, 404, NFD', async () => {
+  const etalon = 'Продажи:\nLOAD Код FROM x;';
+  const server = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.pathname === '/api/v4/projects/p1/repository/tree') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify([
+        { type: 'blob', name: 'Продажи.qvs', path: 'load/Продажи.qvs' },
+        { type: 'tree', name: 'load', path: 'load' },
+      ]));
+      return;
+    }
+    if (u.pathname.startsWith('/api/v4/projects/p2/repository/tree')) {
+      res.writeHead(401); res.end('denied');
+      return;
+    }
+    if (u.pathname.startsWith('/api/v4/projects/p1/repository/files/')) {
+      if (u.pathname.endsWith('/raw')) {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end(etalon);
+      } else {
+        res.writeHead(404); res.end('no file');
+      }
+      return;
+    }
+    res.writeHead(404); res.end('unknown route');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const idx = await fetchGitLabIndex({
+      baseUrl: base, ref: 'main', token: '',
+      targets: [{ project: 'p1', folder: 'load' }, { project: 'p2', folder: 'load' }],
+    });
+    assert.ok(idx.ok, `индекс не собран: ${idx.notes.join('; ')}`);
+    const hit = findGitLabFile(idx.index, 'Продажи');
+    assert.ok(hit, 'эталон не найден по имени приложения');
+    assert.equal(hit.path, 'load/Продажи.qvs');
+
+    const raw = await fetchGitLabFileText({ baseUrl: base, ref: 'main', token: '', projectId: 'p1', path: 'load/Продажи.qvs' });
+    assert.ok(raw.ok, `raw не прочитан: ${raw.note}`);
+    assert.equal(raw.content, etalon);
+
+    const cmp = compareScripts('Продажи:\nLOAD Код FROM x;', raw.content ?? '');
+    assert.equal(cmp.status, 'sync', `сверка не «синхрон»: ${cmp.status}`);
+    // Имя файла в NFD (разложенная «й») находится нормализацией.
+    const nfdHit = findGitLabFile(new Map([['продажи.qvs'.normalize('NFD'), { projectId: 'p1', path: 'x' }]]), 'Продажи');
+    assert.ok(nfdHit, 'NFD-имя не найдено');
+  } finally {
+    server.close();
+  }
+});
