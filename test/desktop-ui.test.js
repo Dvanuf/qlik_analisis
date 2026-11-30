@@ -45,7 +45,7 @@ test('App: горячие клавиши — Ctrl/Cmd+1..9 и Ctrl+F на скр
   assert.ok(APP.includes("e.code === 'KeyF'"), 'Ctrl+F не по e.code');
   assert.ok(APP.includes("'script-find'"), 'Ctrl+F не ищет поле поиска');
   // Подсказка с номером на кнопках вкладок.
-  assert.ok(APP.includes('Ctrl+${i === 9 ? 0 : i + 1}'), 'на вкладках нет подсказки горячих клавиш');
+  assert.ok(APP.includes('TAB_HOTKEYS[id]'), 'на вкладках нет подсказки горячих клавиш (из карты реальных клавиш)');
 });
 
 test('ScriptTab: поиск по тексту скрипта', () => {
