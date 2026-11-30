@@ -44,6 +44,13 @@ const SEVERITY_PILL: Record<Severity, string> = {
 };
 
 /** Уровень цвета по баллу: red < 50, yellow < 75, green дальше. */
+/** Балл домена с учётом «не проверено»: null — домен без выполненных проверок. */
+const domScore = (d?: { score?: number | null; unchecked?: boolean }): number | null =>
+  (d == null || d.unchecked || d.score == null ? null : d.score);
+/** Непроверенные домены — в конце списка. */
+const byScore = (a: { score?: number | null; unchecked?: boolean }, b: { score?: number | null; unchecked?: boolean }) =>
+  (domScore(a) ?? 101) - (domScore(b) ?? 101);
+
 function zone(score: number): 'r' | 'y' | 'g' {
   return score < 50 ? 'r' : score < 75 ? 'y' : 'g';
 }
@@ -82,9 +89,10 @@ export default function ScoreTab(props: Props) {
 
   // Слабейший домен — для фразы-вывода.
   const weakest = useMemo(() => {
-    const entries = Object.entries(domains);
+    // «Не проверено» — не слабость: слабейший ищется среди проверенных.
+    const entries = Object.entries(domains).filter(([, d]) => domScore(d) != null);
     if (!entries.length) return null;
-    return entries.sort((a, b) => a[1].score - b[1].score)[0];
+    return entries.sort(([, a], [, b]) => byScore(a, b))[0];
   }, [domains]);
 
   // --- Аналитическая карточка: состав находок, план, хвост ---
@@ -101,10 +109,10 @@ export default function ScoreTab(props: Props) {
 
   /** Заголовок-вывод: почему балл такой, одним предложением. */
   const headline = useMemo(() => {
-    if (!weakest) return 'существенных слабых мест не найдено';
+    if (!weakest) return 'ни один домен не проверен — оценке не на что опереться';
     const [wid] = weakest;
-    const sorted = Object.entries(domains).sort((a, b) => a[1].score - b[1].score);
-    const spread = sorted.length > 1 ? sorted[sorted.length - 1][1].score - sorted[0][1].score : 0;
+    const sorted = Object.entries(domains).filter(([, d]) => domScore(d) != null).sort(([, a], [, b]) => byScore(a, b));
+    const spread = sorted.length > 1 ? domScore(sorted[sorted.length - 1][1])! - domScore(sorted[0][1])! : 0;
     if (score != null && score >= 75) return 'проблемы точечные — модель в хорошем состоянии';
     if (spread >= 25) return `домен «${DL[wid] ?? wid}» тянет вниз всё`;
     return 'проблемы распределены по доменам';
@@ -112,28 +120,34 @@ export default function ScoreTab(props: Props) {
 
   /** Домены в норме (>=90) и средние (50–74) — для разбивки в шапке. */
   const domSplit = useMemo(() => {
-    const entries = Object.entries(domains);
-    const good = entries.filter(([, d]) => d.score >= 90);
-    const mid = entries.filter(([, d]) => d.score >= 50 && d.score < 90);
+    const entries = Object.entries(domains).filter(([, d]) => domScore(d) != null);
+    const good = entries.filter(([, d]) => domScore(d)! >= 90);
+    const mid = entries.filter(([, d]) => domScore(d)! >= 50 && domScore(d)! < 90);
     const names = (list: typeof entries) => list.map(([id]) => DL[id] ?? id);
     const goodText = good.length
-      ? `${names(good).join(', ')} в норме (${good[0][1].score})`
+      ? `${names(good).join(', ')} в норме (${domScore(good[0][1])})`
       : '';
     const midText = mid.length
-      ? `${names(mid).join(', ')} — ${mid.map(([, d]) => d.score).join('–')}`
+      ? `${names(mid).join(', ')} — ${mid.map(([, d]) => domScore(d)).join('–')}`
       : '';
     return [goodText, midText].filter(Boolean).join(', ');
   }, [domains]);
 
   /** Диагноз домена для таблицы: что именно и почему балл такой. */
-  const domainDiag = (id: string, d: { score: number; findings?: number }): string => {
+  const domainDiag = (id: string, d: { score: number | null; findings?: number; unchecked?: boolean }): string => {
+    if (d.unchecked || d.score == null) return 'не проверено: ни одна проверка домена не выполнена';
     if ((d.findings ?? 0) > 0) {
       const first = top.find((t) => t.domain === id);
       return first ? first.title : `${d.findings} находок`;
     }
-    const skippedInDomain = ruleStats.filter((st) => st.skipped && st.domain === id).length;
+    // Часть проверок домена не применилась: «100» относится только к выполненным.
+    // Говорим, сколько каких; прежний текст обещал срезку балла, которой нет.
+    const inDomain = ruleStats.filter((st) => st.domain === id);
+    const skippedInDomain = inDomain.filter((st) => st.skipped).length;
     if (skippedInDomain > 0) {
-      return `нарушений нет: балл срезан ${skippedInDomain} неприменимыми проверками`;
+      const ran = inDomain.length - skippedInDomain;
+      return `нарушений нет в ${ran} выполненн${ran % 10 === 1 && ran % 100 !== 11 ? 'ой' : 'ых'} проверке`
+        + `${ran % 10 === 1 && ran % 100 !== 11 ? '' : 'ах'}; ${skippedInDomain} не применились (нет данных или платформа)`;
     }
     return 'нарушений нет';
   };
@@ -355,13 +369,13 @@ export default function ScoreTab(props: Props) {
               {DOMAIN_ORDER
                 .filter((id) => domains[id])
                 .map((id) => ({ id, d: domains[id] }))
-                .sort((a, b) => a.d.score - b.d.score)
+                .sort((a, b) => byScore(a.d, b.d))
                 .map(({ id, d }) => (
                   <tr key={id}>
                     <td><b>{DL[id]}</b></td>
-                    <td><b className={`num ${zone(d.score) === 'r' ? 'err' : zone(d.score) === 'y' ? 'warn' : 'ok'}`}>{d.score}</b></td>
+                    <td><b className={`num ${domScore(d) == null ? 'mute' : zone(domScore(d)!) === 'r' ? 'err' : zone(domScore(d)!) === 'y' ? 'warn' : 'ok'}`}>{domScore(d) ?? '—'}</b></td>
                     <td>{d.findings ?? 0}</td>
-                    <td className={zone(d.score) === 'r' ? 'err' : zone(d.score) === 'y' ? 'warn' : 'ok'}>{d.word}</td>
+                    <td className={domScore(d) == null ? 'mute' : zone(domScore(d)!) === 'r' ? 'err' : zone(domScore(d)!) === 'y' ? 'warn' : 'ok'}>{d.word}</td>
                     <td className="muted">{domainDiag(id, d)}</td>
                   </tr>
                 ))}
@@ -438,7 +452,9 @@ export default function ScoreTab(props: Props) {
         <div className="trow"><b>{Math.max(0, (summary.candidates ?? 0) - top.length)}</b><span className="muted">рекомендаций ниже по важности</span></div>
         <div className="trow"><b>{skippedCount} из {ruleStats.length}</b><span className="muted">проверок не применилось (платформа или недостающие данные)</span></div>
         {(() => {
-          const clean = Object.entries(domains).filter(([, d]) => (d.findings ?? 0) === 0).sort((a, b) => b[1].score - a[1].score)[0];
+          const clean = Object.entries(domains)
+            .filter(([, d]) => (d.findings ?? 0) === 0 && domScore(d) != null)
+            .sort(([, a], [, b]) => byScore(b, a))[0];
           return clean
             ? <div className="trow"><b>{clean[1].score}</b><span className="muted">балл домена «{DL[clean[0]]}» без единого нарушения {domainDiag(clean[0], clean[1]) === 'нарушений нет' ? '' : `· ${domainDiag(clean[0], clean[1])}`}</span></div>
             : null;

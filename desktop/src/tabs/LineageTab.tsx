@@ -187,7 +187,8 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
   }, [schema]);
 
   const modelDom = analysis?.summary?.domains?.model ?? null;
-  const modelScore = modelDom?.score ?? null;
+  // «Не проверено» (ни одна проверка домена не выполнена) — балла нет.
+  const modelScore = modelDom?.unchecked ? null : (modelDom?.score ?? null);
   const zone = modelScore == null ? 'n' : modelScore >= 75 ? 'g' : modelScore >= 50 ? 'y' : 'r';
   const zonePill = modelScore == null ? 'mute' : modelScore >= 75 ? 'ok' : modelScore >= 50 ? 'warning' : 'error';
 
@@ -210,9 +211,11 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
   // Кольцо не зелёное, пока проверки использования не выполнены: зелёный
   // «90» при неполной оценке читался как «модель в порядке».
   const ringZone = partialScore && zone === 'g' ? 'y' : zone;
-  const verdictText = modelScore == null
-    ? 'оценка недоступна'
-    : partialScore ? 'Оценка неполная' : (modelDom?.verdict ?? '');
+  const verdictText = modelDom?.unchecked
+    ? 'Не проверено'
+    : modelScore == null
+      ? 'оценка недоступна'
+      : partialScore ? 'Оценка неполная' : (modelDom?.verdict ?? '');
   const verdictPill = partialScore && modelScore != null && modelScore >= 75 ? 'warning' : zonePill;
 
   // Худшие таблицы для карточки: по максимальной важности, затем по числу мест.

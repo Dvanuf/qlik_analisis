@@ -185,3 +185,53 @@ test('aggregateGroup: главные проблемы, потоки, лишни�
   assert.equal(g.wastedRating[0].appId, 'a');
   assert.equal(g.wastedRating.length, 2);
 });
+
+/* ── Этап 6, шаг 2.1: домен без выполненных проверок — «не проверено», а не 100 ── */
+
+test('computeScore: непроверенные домены — unchecked, score null; итог — только по проверенному', () => {
+  // Модель не проверена (R001–R003 пропущены), скрипт проверен и чист.
+  const ruleStats = [
+    { id: 'R001', domain: 'model', skipped: true },
+    { id: 'R002', domain: 'model', skipped: true },
+    { id: 'S001', domain: 'script', skipped: false },
+    { id: 'S002', domain: 'script', skipped: true },
+  ];
+  const r = computeScore([], { ruleStats });
+  assert.equal(r.domains.model.unchecked, true);
+  assert.equal(r.domains.model.score, null);
+  assert.equal(r.domains.model.verdict, 'Не проверено');
+  assert.equal(r.domains.script.unchecked, undefined);
+  assert.equal(r.domains.script.score, 100, 'домен с выполненной проверкой оценивается как раньше');
+  assert.equal(r.partial, true);
+  assert.deepEqual(r.uncheckedDomains, ['model']);
+  assert.equal(r.score, 100, 'итог считается по проверенному');
+});
+
+test('computeScore: пустой прогон (ни одной выполненной проверки) — итога нет', () => {
+  const ruleStats = [
+    { id: 'R001', domain: 'model', skipped: true },
+    { id: 'S001', domain: 'script', skipped: true },
+    { id: 'Q001', domain: 'expr', skipped: true },
+  ];
+  const r = computeScore([], { ruleStats });
+  assert.equal(r.score, null);
+  assert.equal(r.verdict, 'Не проверено');
+  for (const d of ['model', 'script', 'expr']) assert.equal(r.domains[d].unchecked, true, d);
+});
+
+test('computeScore: без ruleStats поведение прежнее (старые пакеты, «Улучшенный скрипт»)', () => {
+  const r = computeScore([]);
+  assert.equal(r.score, 100);
+  assert.equal(r.partial, false);
+  assert.ok(Object.values(r.domains).every((d) => d.score === 100 && !d.unchecked));
+});
+
+test('computeScore: одна выполненная проверка в домене снимает «не проверено»', () => {
+  const ruleStats = [
+    { id: 'R001', domain: 'model', skipped: true },
+    { id: 'R005', domain: 'model', skipped: false },
+  ];
+  const r = computeScore([], { ruleStats });
+  assert.equal(r.domains.model.unchecked, undefined);
+  assert.equal(r.score, 100);
+});

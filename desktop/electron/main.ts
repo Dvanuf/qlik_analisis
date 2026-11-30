@@ -317,13 +317,34 @@ async function runSmokeCheck(): Promise<void> {
               domRows: document.querySelectorAll('table.findings tbody tr').length,
               tail: document.querySelectorAll('.tailcard .trow').length,
               heroHead: ((document.querySelector('.scorehero .verdict') || {}).textContent || '').slice(0, 80),
+              // Домен без выполненных проверок — «Не проверено» и «—», а не  «100 · Отлично».
+              domTexts: Array.prototype.map.call(
+                document.querySelectorAll('table.findings tbody tr'),
+                function (tr) { return tr.textContent; }
+              )
             });
           })()
         `);
-        const scoreParsed = JSON.parse(String(scoreTab)) as { tiles: number; comp: number; heroHead: string };
+        const scoreParsed = JSON.parse(String(scoreTab)) as { tiles: number; comp: number; heroHead: string; domTexts: string[] };
         if (!scoreParsed.tiles || !scoreParsed.heroHead) {
           throw new Error(`Вкладка «Оценка» не отрисовалась: ${String(scoreTab)}; ошибки консоли: ${consoleErrors.join(' | ').slice(0, 800)}`);
         }
+        // В анализе файла домен «Подключения» не проверяется ни одной проверкой.
+        const uncheckedRows = scoreParsed.domTexts.filter((t) => t.toLowerCase().indexOf('не проверено') !== -1);
+        if (uncheckedRows.length === 0) {
+          throw new Error('Домен без выполненных проверок не показан как «Не проверено»');
+        }
+        for (const t of uncheckedRows) {
+          if (t.indexOf('100') !== -1) {
+            throw new Error(`Непроверенный домен показан с баллом 100: ${t.slice(0, 120)}`);
+          }
+        }
+
+        const scoreShotDir = app.isPackaged
+          ? resolve(app.getPath('userData'), 'qa-smoke')
+          : resolve(app.getAppPath(), 'out');
+        if (!existsSync(scoreShotDir)) mkdirSync(scoreShotDir, { recursive: true });
+        writeFileSync(resolve(scoreShotDir, 'smoke-score.png'), (await win.webContents.capturePage()).toPNG());
 
         // Вкладка «Скрипт загрузки»: строки с номерами и находки.
         await win.webContents.executeJavaScript(`

@@ -25,12 +25,11 @@ export function v2Info(item: BatchItem): { domains: DomainsInfo; top: TopInfo } 
     domains: DomainsInfo; top: TopInfo;
   };
   let domains = (hasDomains ? s!.domains : recomputed.domains) as DomainsInfo;
-  // Приложение анализировалось, но по какому-то домену нет ни одной находки —
-  // это «нарушений не найдено», а не «нет данных»: в тепловой карте сводного
-  // отчёта такой домен показывается зелёным со баллом 100 (как в макете).
+  // Оценки доменов старого прогона неизвестны (какие проверки выполнялись —
+  // не записано): честнее «не проверено», чем придуманные 100 «Отлично».
   if (s && Object.keys(domains ?? {}).length === 0) {
     domains = Object.fromEntries(DOMAIN_IDS.map((id) => [id, {
-      score: 100, verdict: 'Отлично', word: 'отлично', findings: 0, places: 0,
+      score: null, verdict: 'Не проверено', word: 'не проверено', findings: 0, places: 0, unchecked: true,
     }])) as DomainsInfo;
   }
   return {

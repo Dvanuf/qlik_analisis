@@ -166,7 +166,8 @@ test('ScoreTab: аналитическая карточка по макету', 
   assert.ok(SCORE_TAB.includes('scoretiles'), 'нет плиток находок');
   assert.ok(SCORE_TAB.includes('comp-track'), 'нет полосы-композиции');
   assert.ok(SCORE_TAB.includes('domainDiag'), 'нет диагнозов доменов');
-  assert.ok(SCORE_TAB.includes('балл срезан'), 'нет диагноза «срезан проверками»');
+  assert.ok(SCORE_TAB.includes('не применились'), 'нет диагноза «часть проверок не применилась»');
+  assert.ok(!SCORE_TAB.includes('балл срезан'), 'диагноз «балл срезан» врал: балл при пропусках не срезается');
   assert.ok(SCORE_TAB.includes('planbox'), 'нет агрегированного плана');
   assert.ok(SCORE_TAB.includes('tailcard'), 'нет блока «вне топ-5»');
   assert.ok(SCORE_TAB.includes('задачи перезагрузки'), 'нет футера-предупреждения');

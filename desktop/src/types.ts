@@ -4,6 +4,16 @@
  */
 export type Tab = 'score' | 'connect' | 'analysis' | 'script' | 'refactor' | 'summary' | 'model' | 'lineage' | 'rules' | 'library' | 'ai';
 
+/** Оценка домена. score null + unchecked true — в домене не выполнено ни одной проверки. */
+export type DomainScore = {
+  score: number | null;
+  verdict: string;
+  word: string;
+  findings: number;
+  places: number;
+  unchecked?: boolean;
+};
+
 /**
  * Одна правка в перечне вкладки «Улучшенный скрипт».
  * Источник «правила»: результат buildRefactoredScript ядра.
@@ -350,8 +360,11 @@ export type AnalysisResult = {
     scoreVersion?: number;
     /** Вердикт по баллу: Отлично / Хорошо / Требует внимания / Критично. */
     verdict?: string;
+    /** Часть доменов не проверена — итог относится только к проверенному. */
+    partial?: boolean;
+    uncheckedDomains?: string[];
     /** Оценки по доменам — той же формулой (для вкладки «Оценка»). */
-    domains?: Record<string, { score: number; verdict: string; word: string; findings: number; places: number }>;
+    domains?: Record<string, DomainScore>;
     /** Первоочередные исправления: сортировка по приросту балла. */
     top?: { ruleId: string; title: string; severity: string; domain: string | null; count: number; gain: number; hasFix: boolean }[];
     /** Сколько всего паттернов дают прирост (для «Ещё N рекомендаций»). */
@@ -448,8 +461,10 @@ export type BatchItem = {
     /** Версия формулы оценки и вердикт (v2, 0.12.0). */
     scoreVersion?: number;
     verdict?: string;
+  /** Часть доменов не проверена — итог относится только к проверенному. */
+  partial?: boolean;
     /** Оценки по доменам и первоочередные исправления (v2, 0.13.0). */
-    domains?: Record<string, { score: number; verdict: string; word: string; findings: number; places: number }>;
+    domains?: Record<string, DomainScore>;
     top?: { ruleId: string; title: string; severity: string; domain: string | null; count: number; gain: number; hasFix: boolean }[];
     candidates?: number;
     forecast?: number | null;

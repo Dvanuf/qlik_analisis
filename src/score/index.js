@@ -137,6 +137,27 @@ export function gainOf(finding, scoring, totalRows) {
 }
 
 /**
+ * Домены, в которых не выполнено ни одной проверки.
+ *
+ * @param {Array<{domain?: string, skipped?: boolean}>} [ruleStats] — статистика правил
+ * @returns {Set<string>} id доменов; пусто, если статистики нет
+ */
+export function uncheckedDomains(ruleStats) {
+  const out = new Set();
+  if (!Array.isArray(ruleStats) || ruleStats.length === 0) return out;
+  const seen = new Set();
+  const ran = new Set();
+  for (const st of ruleStats) {
+    const d = st?.domain;
+    if (!d) continue;
+    seen.add(d);
+    if (!st.skipped) ran.add(d);
+  }
+  for (const d of seen) if (!ran.has(d)) out.add(d);
+  return out;
+}
+
+/**
  * Оценка по находкам.
  *
  * @param {object[]} findings — находки-паттерны после дедупликации
@@ -155,6 +176,12 @@ export function computeScore(findings, options = {}) {
   const penalty = sev.total + wasted.penalty;
   const score = clampScore(100 - penalty);
 
+  // Домены без единой выполненной проверки («все правила домена пропущены:
+  // нет данных или выключены») — «не проверено», а не 100 «Отлично».
+  // Известно только когда передан ruleStats (живой анализ); при пересчёте
+  // по одним находкам (старые пакеты, «Улучшенный скрипт») данных нет.
+  const unchecked = uncheckedDomains(options.ruleStats);
+
   // Домены — той же формулой на находках домена.
   const byDomain = {};
   for (const f of list) {
@@ -162,11 +189,12 @@ export function computeScore(findings, options = {}) {
     if (d) (byDomain[d] ??= []).push(f);
   }
   const domains = {};
-  // Сеем ВСЕ шесть доменов: домен без находок (например, «Модель данных»,
-  // когда проверки использования полей пропущены) раньше выпадал из
-  // summary.domains — и интерфейс показывал «оценка недоступна» вместо
-  // честного «Отлично» на чистом домене.
+  // Сеем ВСЕ шесть доменов: домен без находок раньше выпадал из summary.domains.
   for (const id of DOMAIN_ORDER) {
+    if (unchecked.has(id)) {
+      domains[id] = { score: null, verdict: 'Не проверено', word: 'не проверено', findings: 0, places: 0, unchecked: true };
+      continue;
+    }
     domains[id] = {
       score: 100,
       verdict: verdictFor(VERDICTS, 100),
@@ -218,10 +246,17 @@ export function computeScore(findings, options = {}) {
     forecast = clampScore(100 - r.total - w.penalty);
   }
 
+  // Ни одной проверки не выполнено — итога нет («не проверено»), а не 100.
+  const knownDomains = new Set((Array.isArray(options.ruleStats) ? options.ruleStats : []).map((st) => st?.domain).filter(Boolean));
+  const nothingRan = unchecked.size > 0 && [...knownDomains].every((d) => unchecked.has(d));
+
   return {
-    score,
+    score: nothingRan ? null : score,
     scoreVersion: SCORE_VERSION,
-    verdict: verdictFor(VERDICTS, score),
+    verdict: nothingRan ? 'Не проверено' : verdictFor(VERDICTS, score),
+    // Часть доменов не проверена — итог относится только к проверенному.
+    partial: unchecked.size > 0,
+    uncheckedDomains: [...unchecked],
     formula: '100 − штрафы: ошибка 10, предупреждение 3, замечание 0,5, '
       + 'вес растёт как 1 + log2(мест), потолки 40/30/10, лишние данные до 20',
     domains,

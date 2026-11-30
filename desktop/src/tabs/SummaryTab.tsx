@@ -434,13 +434,15 @@ export default function SummaryTab(props: Props) {
               return (
                 <tr key={r.appId} className="clickable" onClick={() => onAnalyzeApp(r.appId)}>
                   <td style={{ textAlign: 'left' }}><b>{r.title}</b></td>
-                  <td><span className={`heat ${zoneOf(r.summary?.score ?? 100)}`}>{r.summary?.score ?? '—'}</span></td>
+                  <td>{r.summary?.score == null
+                    ? <span className="muted" title={r.summary?.partial ? 'Ни один домен не проверен' : 'Нет оценки'}>—</span>
+                    : <span className={`heat ${zoneOf(r.summary.score)}`}>{r.summary.score}</span>}</td>
                   {DOMAIN_ORDER.map((id) => {
                     const v = v2Info(r).domains?.[id]?.score;
                     return (
                       <td key={id}>
                         {v == null
-                          ? <span className="muted">—</span>
+                          ? <span className="muted" title={v2Info(r).domains?.[id]?.unchecked ? 'Не проверено: ни одна проверка домена не выполнена' : 'Нет оценки'}>—</span>
                           : <span className={`heat ${zoneOf(v)}`}>{v}</span>}
                       </td>
                     );
@@ -451,7 +453,9 @@ export default function SummaryTab(props: Props) {
             })}
             <tr>
               <td style={{ textAlign: 'left' }}><b>Среднее по группе</b></td>
-              <td><span className={`heat ${group.avg == null ? 'g' : zoneOf(group.avg)}`}>{group.avg ?? '—'}</span></td>
+              <td>{group.avg == null
+                    ? <span className="muted">—</span>
+                    : <span className={`heat ${zoneOf(group.avg)}`}>{group.avg}</span>}</td>
               {DOMAIN_ORDER.map((id) => {
                 const v = domainAvgs[id];
                 return <td key={id}>{v == null ? <span className="muted">—</span> : <span className={`heat ${zoneOf(v)}`}>{v}</span>}</td>;

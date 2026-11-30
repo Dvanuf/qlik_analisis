@@ -136,6 +136,8 @@ export function analyze(graph, config = {}) {
   const score = computeScore(locatedFindings, {
     scoring: config.scoring,
     totalRows,
+    // По статистике правил видно, какие домены не проверены ни одной проверкой.
+    ruleStats,
   });
 
   const summary = {
@@ -193,6 +195,9 @@ export function analyze(graph, config = {}) {
     // Домены, топ-исправления, прогноз — на верхнем уровне: их читают
     // вкладки «Оценка» и «Сводный отчёт» (scoreDetails — для формулы).
     domains: score.domains,
+    // Часть доменов не проверена: итог относится только к проверенному.
+    partial: score.partial,
+    uncheckedDomains: score.uncheckedDomains,
     top: score.top,
     candidates: score.candidates,
     forecast: score.forecast,
