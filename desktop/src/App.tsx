@@ -89,7 +89,7 @@ declare global {
       /** Сохранение настроек GitLab + токен. */
       gitlabConfigSave(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
       /** Сверка скрипта приложения с эталоном в GitLab (L013). */
-      gitlabSyncCheck(payload: { appName: string; script: string }): Promise<{
+      gitlabSyncCheck(payload: { appName: string; script: string; path?: string }): Promise<{
         ok: boolean; status: 'sync' | 'drift' | 'missing' | 'unknown'; file?: string;
         diff?: { type: string; text: string }[]; diffLines?: number; note?: string; truncated?: boolean;
       }>;
@@ -97,7 +97,7 @@ declare global {
       githubSyncConfigGet(): Promise<Record<string, unknown>>;
       githubSyncConfigSave(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
       /** Сверка скрипта приложения с эталоном в GitHub. */
-      githubSyncCheck(payload: { appName: string; script: string }): Promise<{
+      githubSyncCheck(payload: { appName: string; script: string; path?: string }): Promise<{
         ok: boolean; status: 'sync' | 'drift' | 'missing' | 'unknown'; file?: string;
         diff?: { type: string; text: string }[]; diffLines?: number; note?: string; truncated?: boolean;
       }>;

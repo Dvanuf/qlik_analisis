@@ -505,6 +505,54 @@ async function runSmokeCheck(): Promise<void> {
           })()
         `);
 
+        // Сверка с репозиторием: одна сворачиваемая карточка НАД скриптом (0.40.0).
+        const syncCard = await win.webContents.executeJavaScript(`
+          (function () {
+            return new Promise(function (resolve) {
+              var heads = Array.prototype.filter.call(document.querySelectorAll('.card b'), function (b) { return b.textContent === 'Сверка с репозиторием'; });
+              var card = heads.length ? heads[0].closest('.card') : null;
+              if (!card) { resolve(JSON.stringify({ found: false })); return; }
+              var scriptCard = (document.querySelector('.codeview') || {}).closest ? document.querySelector('.codeview').closest('.card') : null;
+              var above = scriptCard ? !!(scriptCard.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING) : false;
+              // Раскрываем и переключаем провайдера на GitHub.
+              var toggle = card.querySelector('button[aria-expanded]');
+              if (toggle) toggle.click();
+              setTimeout(function () {
+                var chips = Array.prototype.filter.call(card.querySelectorAll('button.chip'), function (c) { return c.textContent === 'GitHub'; });
+                if (chips.length) chips[0].click();
+                setTimeout(function () {
+                  resolve(JSON.stringify({
+                    found: true,
+                    above: above,
+                    open: !!card.querySelector('button[aria-expanded][aria-expanded="true"]'),
+                    ghInputs: Array.prototype.filter.call(card.querySelectorAll('input'), function (i) { return ['GitHub owner', 'GitHub repo', 'Токен GitHub'].indexOf(i.getAttribute('aria-label')) !== -1; }).length,
+                    checkBtn: Array.prototype.some.call(card.querySelectorAll('button'), function (b) { return b.textContent === 'Сверить'; }),
+                    pathBtn: Array.prototype.some.call(card.querySelectorAll('button'), function (b) { return b.textContent === 'Указать путь…'; }),
+                  }));
+                }, 250);
+              }, 250);
+            });
+          })()
+        `);
+        const syncParsed = JSON.parse(String(syncCard)) as {
+          found?: boolean; above?: boolean; open?: boolean; ghInputs?: number; checkBtn?: boolean; pathBtn?: boolean;
+        };
+        if (!syncParsed.found) {
+          const dbg = await win.webContents.executeJavaScript(`
+            (function () {
+              var active = document.querySelector('.nav-item.is-active .nav-item__label');
+              var bs = Array.prototype.slice.call(document.querySelectorAll('.card b')).slice(0, 20).map(function (b) { return b.textContent; });
+              return JSON.stringify({ active: active ? active.textContent : '', bs: bs });
+            })()
+          `);
+          throw new Error(`Карточка «Сверка с репозиторием» не отрисовалась на «Скрипте загрузки»; DOM: ${dbg.slice(0, 400)}`);
+        }
+        if (!syncParsed.above) {
+          throw new Error('Карточка сверки не выше скрипта');
+        }
+        if (!syncParsed.open || !syncParsed.checkBtn || !syncParsed.pathBtn || (syncParsed.ghInputs ?? 0) < 3) {
+          throw new Error(`Карточка сверки не раскрывается с формой: ${String(syncCard).slice(0, 200)}`);
+        }
         // Вкладка «Модель данных»: разделы модели и поиск по ним.
         await win.webContents.executeJavaScript(`
           (function () {
@@ -566,6 +614,7 @@ async function runSmokeCheck(): Promise<void> {
         if (!scriptParsed.lineIdOk || !scriptParsed.lineInView) {
           throw new Error('Строки скрипта без id «sl-N» — не работает переход к строке (поиск, находка, «перейти»)');
         }
+
 
         // ИИ-слой: обработчики IPC должны быть зарегистрированы при старте приложения.
         const aiStatus = await win.webContents.executeJavaScript(`
@@ -2338,7 +2387,7 @@ ipcMain.handle('core:github-sync-config-save', async (_e, payload: Record<string
 
 /** Сверка с GitHub: эталон ищется по имени приложения в дереве репозитория. */
 ipcMain.handle('core:github-sync-check', async (_e, payload: {
-  appName: string; script: string;
+  appName: string; script: string; path?: string;
 }) => {
   const appName = String(payload?.appName ?? '');
   try {
@@ -2352,11 +2401,18 @@ ipcMain.handle('core:github-sync-check', async (_e, payload: {
     const { compareScripts } = await import('../../src/verify/gitlab-sync.js');
     const token = await loadGithubSyncToken();
     const gh = { baseUrl: String(cfg.baseUrl ?? ''), owner, repo, ref: String(cfg.ref ?? 'main'), token };
-    const tree = await fetchGitHubTree(gh);
-    if (!tree.ok) return { ok: false, status: 'unknown', note: tree.notes.join('; ') };
-    const hit = findGitHubFile(tree.paths, appName);
-    if (!hit) {
-      return { ok: true, status: 'missing', note: `Файл «${appName}.qvs» не найден в репозитории ${owner}/${repo} — сверка невозможна.` };
+    const manual = String(payload.path ?? '').trim();
+    let hit: { file: string } | null = null;
+    if (manual) {
+      // Путь задан вручную: эталон ищем по нему, без поиска по имени приложения.
+      hit = { file: manual.replace(/^\/+/, '') };
+    } else {
+      const tree = await fetchGitHubTree(gh);
+      if (!tree.ok) return { ok: false, status: 'unknown', note: tree.notes.join('; ') };
+      hit = findGitHubFile(tree.paths, appName);
+      if (!hit) {
+        return { ok: true, status: 'missing', note: `Файл «${appName}.qvs» не найден в репозитории ${owner}/${repo} — задайте путь вручную.` };
+      }
     }
     const raw = await fetchGitHubFileText({ ...gh, path: hit.file });
     if (!raw.ok) return { ok: false, status: 'unknown', note: raw.note ?? 'Файл GitHub не прочитан' };
@@ -2368,7 +2424,7 @@ ipcMain.handle('core:github-sync-check', async (_e, payload: {
 });
 
 ipcMain.handle('core:gitlab-sync-check', async (_e, payload: {
-  appName: string; script: string;
+  appName: string; script: string; path?: string;
 }) => {
   const appName = String(payload?.appName ?? '');
   try {
@@ -2378,18 +2434,41 @@ ipcMain.handle('core:gitlab-sync-check', async (_e, payload: {
     }
     const { fetchGitLabIndex, fetchGitLabFileText } = await import('../../src/extract/gitlab.js');
     const { findGitLabFile, compareScripts } = await import('../../src/verify/gitlab-sync.js');
-    const idx = await fetchGitLabIndex({
-      baseUrl: String(gitlab.baseUrl ?? ''),
-      ref: String(gitlab.ref ?? 'master'),
-      token: String(gitlab.token ?? ''),
-      targets: gitlab.targets as { project: string; folder: string }[],
-    });
-    if (!idx.ok) return { ok: false, status: 'unknown', note: idx.notes.join('; ') || 'Индекс GitLab пуст' };
-    const hit = findGitLabFile(idx.index, appName);
-    if (!hit) {
-      return { ok: true, status: 'missing', note: `Файл «${appName}.qvs» не найден в настроенных папках GitLab — сверка невозможна.` };
+    const manual = String(payload.path ?? '').trim();
+    const targets = gitlab.targets as { project: string; folder: string }[];
+    let hit: { projectId: string; path: string } | null = null;
+    let manualRaw: { ok: boolean; content?: string; note?: string } | null = null;
+    if (manual) {
+      // Путь задан вручную: читаем его в каждом настроенном проекте,
+      // пока один не ответит содержимым (fetchGitLabFileText = и проба, и чтение).
+      const wanted = manual.replace(/^\/+/, '').toLowerCase();
+      for (const t of targets) {
+        const probe = await fetchGitLabFileText({
+          baseUrl: String(gitlab.baseUrl ?? ''),
+          ref: String(gitlab.ref ?? 'master'),
+          token: String(gitlab.token ?? ''),
+          projectId: t.project,
+          path: wanted,
+        });
+        if (probe.ok) { hit = { projectId: t.project, path: wanted }; manualRaw = probe; break; }
+      }
+      if (!hit) {
+        return { ok: true, status: 'missing', note: `Файл по пути «${manual}» не найден ни в одном настроенном проекте GitLab.` };
+      }
+    } else {
+      const idx = await fetchGitLabIndex({
+        baseUrl: String(gitlab.baseUrl ?? ''),
+        ref: String(gitlab.ref ?? 'master'),
+        token: String(gitlab.token ?? ''),
+        targets,
+      });
+      if (!idx.ok) return { ok: false, status: 'unknown', note: idx.notes.join('; ') || 'Индекс GitLab пуст' };
+      hit = findGitLabFile(idx.index, appName);
+      if (!hit) {
+        return { ok: true, status: 'missing', note: `Файл «${appName}.qvs» не найден в настроенных папках GitLab — задайте путь вручную.` };
+      }
     }
-    const raw = await fetchGitLabFileText({
+    const raw = manualRaw ?? await fetchGitLabFileText({
       baseUrl: String(gitlab.baseUrl ?? ''),
       ref: String(gitlab.ref ?? 'master'),
       token: String(gitlab.token ?? ''),
