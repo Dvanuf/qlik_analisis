@@ -223,6 +223,8 @@ async function runSmokeCheck(): Promise<void> {
         try {
           writeFileSync(sampleScript, [
             '// Раздел загрузки',
+            // Нераскрытое включение: «Формирование» должно предупредить о нём.
+            '$(must_include=lib://Data/vars.qvs);',
             'Customers:',
             'LOAD',
             '  ID,',
@@ -587,12 +589,34 @@ async function runSmokeCheck(): Promise<void> {
               filters: document.querySelectorAll('.ms-filters button').length,
               tables: document.querySelectorAll('.ms-node').length,
               links: document.querySelectorAll('.ms-link').length,
-              fields: document.querySelectorAll('.ms-field').length
+              fields: document.querySelectorAll('.ms-field').length,
+              // Один маркер на поле (0.29–0.37 рисовали две-три точки подряд).
+              // Ключевые поля в анализе файла неизвестны — их проверяет
+              // test/lineage-tab-render.test.js; здесь — любые поля вкладки.
+              fieldsMultiMark: Array.prototype.filter.call(
+                document.querySelectorAll('.ms-field'),
+                function (el) { return (el.textContent.match(/●/g) || []).length > 1; }
+              ).length,
+              legendItems: document.querySelectorAll('.legend-item').length,
+              // Предупреждение о нераскрытом включении: одна строка, без закомментированного.
+              includeWarn: Array.prototype.filter.call(
+                document.querySelectorAll('[role=alert]'),
+                function (el) { return el.textContent.indexOf('включения не раскрыты') !== -1; }
+              ).length,
+              includeWarnLines: Array.prototype.filter.call(
+                document.querySelectorAll('[role=alert] div'),
+                function (el) { return el.textContent.indexOf('не раскрыто:') !== -1; }
+              ).length,
+              // Кольцо не зелёное при неполной оценке.
+              greenRingWithPartial: !!document.querySelector('.ms-quality .ring.g')
+                && document.querySelector('.ms-quality').textContent.indexOf('Оценка неполная') !== -1
             });
           })()
         `);
         const schemaParsed = JSON.parse(String(schemaState)) as {
           quality: number; sections: number; filters: number; tables: number; links: number; fields: number;
+          fieldsMultiMark: number; legendItems: number; includeWarn: number; includeWarnLines: number;
+          greenRingWithPartial: boolean;
         };
         // Скриншот пишем до проверок: пусть smoke падает, но снимок остаётся.
         const shotDir = app.isPackaged
@@ -602,6 +626,18 @@ async function runSmokeCheck(): Promise<void> {
         writeFileSync(resolve(shotDir, 'smoke-model.png'), (await win.webContents.capturePage()).toPNG());
         if (!schemaParsed.quality || schemaParsed.sections !== 3 || !schemaParsed.tables) {
           throw new Error(`Модель данных не отрисовалась: ${String(schemaState)}; ошибки консоли: ${consoleErrors.join(' | ').slice(0, 800)}`);
+        }
+        if (schemaParsed.fieldsMultiMark > 0) {
+          throw new Error(`Полей больше чем с одной точкой-маркером: ${schemaParsed.fieldsMultiMark}`);
+        }
+        if (schemaParsed.legendItems < 8) {
+          throw new Error(`Легенда схемы неполная: ${schemaParsed.legendItems} пунктов`);
+        }
+        if (schemaParsed.includeWarn !== 1 || schemaParsed.includeWarnLines !== 1) {
+          throw new Error(`Предупреждение о включениях: блоков ${schemaParsed.includeWarn}, строк ${schemaParsed.includeWarnLines} (ожидалось 1 и 1)`);
+        }
+        if (schemaParsed.greenRingWithPartial) {
+          throw new Error('Кольцо качества зелёное при неполной оценке');
         }
 
         const image = await win.webContents.capturePage();

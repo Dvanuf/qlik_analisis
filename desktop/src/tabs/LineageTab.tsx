@@ -16,6 +16,7 @@ import { useMemo, useState } from 'react';
 import type { AnalysisResult, SchemaProblems, SchemaTable } from '../types.js';
 import { SOURCE_KIND_LABELS } from '../../../src/script/lineage.js';
 import { canonicalFieldName } from '../../../src/normalize.js';
+import { parseIncludeLines } from '../../../src/extract/includes.js';
 
 type Props = {
   analysis: AnalysisResult | null;
@@ -206,6 +207,9 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
   const skippedUsage = useMemo(() => (analysis?.ruleStats ?? [])
     .filter((s) => ['R001', 'R002', 'R003'].includes(s.id) && s.skipped), [analysis]);
   const partialScore = skippedUsage.length > 0;
+  // Кольцо не зелёное, пока проверки использования не выполнены: зелёный
+  // «90» при неполной оценке читался как «модель в порядке».
+  const ringZone = partialScore && zone === 'g' ? 'y' : zone;
   const verdictText = modelScore == null
     ? 'оценка недоступна'
     : partialScore ? 'Оценка неполная' : (modelDom?.verdict ?? '');
@@ -245,6 +249,16 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
       </section>
     );
   }
+
+  // Нераскрытые включения: скрипт-заглушка не был дополнен файлами — модель
+  // показывает только каркас (предупреждение удалено в 0.31, возвращено в 0.38).
+  // В объединённом скрипте раскрытое включение заменяется содержимым файла —
+  // оставшаяся строка «$(include=…)» и есть нераскрытая. Закомментированные не считаем.
+  const scriptLines = (analysis.script ?? '').split(/\r?\n/);
+  const unresolved = parseIncludeLines(analysis.script ?? '')
+    .filter((inc) => !/^\s*\/\//.test(scriptLines[inc.line - 1] ?? ''));
+  const includeNotes = analysis.includeNotes ?? [];
+  const showIncludeWarning = unresolved.length > 0 || includeNotes.length > 0;
 
   /** Бейджи проблем таблицы (строка под заголовком бокса). */
   const badgesOf = (t: SchemaTable) => {
@@ -326,7 +340,8 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
                   style={{ cursor: 'pointer' }}
                   onClick={() => { setSelTable({ key, table: t }); setSelField(null); }}
                 >
-                  <title>{t.name} · {fmtRows(t.rows)} строк{t.synthetic ? ' · синтетический ключ' : ''}{t.dropped ? ' · удалена (DROP)' : ''}</title>
+                  {/* children <title> — одна строка: React 19 пишет ошибку в консоль на массив детей. */}
+                  <title>{`${t.name} · ${fmtRows(t.rows)} строк${t.synthetic ? ' · синтетический ключ' : ''}${t.dropped ? ' · удалена (DROP)' : ''}`}</title>
                 </rect>
                 <text x={10} y={20} className="ms-title" style={{ cursor: 'pointer' }}
                   onClick={() => { setSelTable({ key, table: t }); setSelField(null); }}>{cut(t.name, 20)}</text>
@@ -342,20 +357,22 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
                 {shown.map((f, fi) => {
                   const fy = HDR + fi * ROW + ROW - 5;
                   const fsev = maxSev(f.problems);
-                  const mark = f.removedByFix ? '− ' : f.key ? '● ' : f.unused ? '◦ ' : '';
+                  // Один маркер на поле (0.29–0.37 рисовали до трёх точек подряд):
+                  // важность проблемы → ключ → неиспользуемое → удаляется правкой.
+                  const marker = f.removedByFix ? '− ' : f.unused ? '◦ ' : '';
                   return (
                     <text
                       key={fi}
-                      x={f.removedByFix || f.key || f.unused || fsev ? 24 : 12}
+                      x={fsev || f.key || marker ? 24 : 12}
                       y={fy}
                       className={`ms-field${f.key ? ' ms-fkey' : ''}${f.incompleteKey ? ' ms-finc' : ''}${f.unused && !f.removedByFix ? ' ms-funused' : ''}${f.removedByFix ? ' ms-fremoved' : ''}`}
                       style={{ cursor: 'pointer' }}
                       onClick={(e) => { e.stopPropagation(); setSelTable({ key, table: t }); setSelField({ key, table: t, field: f }); }}
                     >
-                      <title>{f.name}{f.key ? ' · ключ' : ''}{f.incompleteKey ? ' · неполный ключ' : ''}{f.unused ? ' · не используется' : ''}{f.removedByFix ? ' · удаляется правкой' : ''}</title>
+                      <title>{`${f.name}${f.key ? ' · ключ' : ''}${f.incompleteKey ? ' · неполный ключ' : ''}${f.unused ? ' · не используется' : ''}${f.removedByFix ? ' · удаляется правкой' : ''}`}</title>
                       {fsev && <tspan className={`ms-sev-${fsev === 'error' ? 'err' : fsev === 'warning' ? 'warn' : 'info'}`}>● </tspan>}
-                      {f.key && <tspan className="ms-keymark">● </tspan>}
-                      {mark}{cut(f.name, fsev || f.key || f.unused || f.removedByFix ? 21 : 26)}
+                      {!fsev && f.key && <tspan className="ms-keymark">● </tspan>}
+                      {!fsev && !f.key && marker}{cut(f.name, fsev || f.key || marker ? 21 : 26)}
                     </text>
                   );
                 })}
@@ -367,7 +384,7 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
                     <rect x={10} y={p.h - 8} width={W - 20} height={4} rx={2} className="ms-overload-track" />
                     <rect x={10} y={p.h - 8} width={Math.max(4, (W - 20) * t.problemsByType.overload / 100)} height={4} rx={2}
                       className={t.problemsByType.overload >= 70 ? 'ms-overload-fill-hi' : 'ms-overload-fill'}>
-                      <title>Перегрузка данными: {t.problemsByType.overload}%</title>
+                      <title>{`Перегрузка данными: ${t.problemsByType.overload}%`}</title>
                     </rect>
                   </>
                 )}
@@ -387,6 +404,42 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
         <span className="hint">{schema.final.tables.length} таблиц · {schema.final.links.length} связей</span>
       </div>
 
+      {/* Скрипт-заглушка: включения не раскрылись — модель показывает только каркас */}
+      {showIncludeWarning && (
+        <div className="card" style={{ marginBottom: 12 }} role="alert">
+          <b>Скрипт — заглушка: включения не раскрыты</b>
+          <p className="hint" style={{ margin: '4px 0 6px' }}>
+            В скрипте есть нераскрытые включения — их содержимое не попало в анализ,
+            поэтому модель показывает только каркас. Укажите папку репозитория
+            во вкладке «Скрипт загрузки» и переанализируйте.
+          </p>
+          {unresolved.map((inc, i) => (
+            <div key={i} className="hint" style={{ color: 'var(--warning)' }}>
+              ⚠ не раскрыто: {inc.path} (строка {inc.line})
+            </div>
+          ))}
+          {includeNotes.map((n, i) => (
+            <div key={`n${i}`} className="hint" style={{ color: 'var(--warning)' }}>{n}</div>
+          ))}
+        </div>
+      )}
+
+      {/* Легенда — только те обозначения, которые реально рисуются на схемах */}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="legend" style={{ display: 'flex', gap: 14, flexWrap: 'wrap', margin: 0 }}>
+          <span className="legend-item"><b style={{ color: 'var(--brand)' }}>●</b> ключевое поле</span>
+          <span className="legend-item"><b className="ms-sev-err-t">●</b> ошибка</span>
+          <span className="legend-item"><b className="ms-sev-warn-t">●</b> предупреждение</span>
+          <span className="legend-item"><b style={{ color: 'var(--info)' }}>●</b> замечание</span>
+          <span className="legend-item"><b style={{ color: 'var(--muted)' }}>◦</b> неиспользуемое поле</span>
+          <span className="legend-item"><span style={{ textDecoration: 'underline dashed', textDecorationColor: 'var(--warning)' }}>имя</span> неполный ключ</span>
+          <span className="legend-item"><b style={{ color: 'var(--danger)' }}>−</b> зачёркнуто — удаляется правкой</span>
+          <span className="legend-item"><s style={{ opacity: 0.7 }}>имя</s> полупрозрачно — удалена (DROP)</span>
+          <span className="legend-item">▮ полоска внизу — перегрузка данными</span>
+          <span className="legend-item"><span style={{ borderTop: '2px dashed var(--danger)', width: 26, display: 'inline-block', verticalAlign: 'middle' }} /> связь M:N</span>
+        </div>
+      </div>
+
       {/* Карточка «Качество модели» — наверху (утверждённый макет) */}
       <div className="card ms-quality" style={{ marginBottom: 12 }}>
         <div className="hint" style={{ marginBottom: 6 }}>
@@ -395,7 +448,7 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
           {schema?.meta?.objectsCount != null ? ` · объектов ${schema.meta.objectsCount}` : ''}
         </div>
         <div className="row" style={{ gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className={`ring ${zone}`} style={{ width: 84, height: 84, borderWidth: 7 }}>
+          <div className={`ring ${ringZone}`} style={{ width: 84, height: 84, borderWidth: 7 }}>
             <div>
               <b>{modelScore ?? '—'}</b>
               <br />

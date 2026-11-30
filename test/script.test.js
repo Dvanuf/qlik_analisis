@@ -148,3 +148,35 @@ test('без скрипта скриптовые правила пропуска
   const stat = noScript.ruleStats.find((s) => s.id === 'S001');
   assert.equal(stat.skipped, true);
 });
+
+/* ── Этап 6, шаг 1.5 (найдено smoke-прогоном): комментарий «//» глотал следующий оператор ── */
+
+test('splitStatements: «//» внутри $(…lib://…) — не комментарий, следующий LOAD не теряется', () => {
+  // $(must_include=lib://Data/vars.qvs); — самый частый вид включения.
+  const src = [
+    '$(must_include=lib://Data/vars.qvs);',
+    'Customers:',
+    "LOAD ID, Name FROM 'lib://Data/Customers.qvd';",
+    'Orders:',
+    "LOAD ID, OrderNo FROM 'lib://Data/Orders.qvd';",
+  ].join('\n');
+  assert.deepEqual(parseScript(src).loads.map((l) => l.table), ['Customers', 'Orders']);
+  const { comments } = splitStatements(src);
+  assert.equal(comments.length, 0, 'внутри $(…) комментариев нет');
+  // Обычный комментарий и [lib://…] в скобках — как раньше.
+  assert.equal(splitStatements('// прим\nLOAD a;').comments.length, 1);
+  assert.equal(splitStatements('LOAD a FROM [lib://Data/x.qvd];').comments.length, 0);
+});
+
+test('splitStatements: SET/LET заканчиваются концом строки — «;» в комментарии не считается', () => {
+  const src = [
+    'SET x = a // пояснение;',
+    'A:',
+    "LOAD ID FROM 'lib://Data/A.qvd';",
+  ].join('\n');
+  assert.deepEqual(parseScript(src).loads.map((l) => l.table), ['A']);
+  assert.equal(splitStatements('SET x = a // c;\nLET y = 2;').statements.length, 2);
+  // Комментарий внутри многострочного LOAD оператор не разрывает.
+  const load = splitStatements("LOAD a, // поле\n b\nFROM x;").statements;
+  assert.equal(load.length, 1, JSON.stringify(load));
+});

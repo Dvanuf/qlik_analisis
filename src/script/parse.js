@@ -63,6 +63,7 @@ export function splitStatements(script) {
   let buf = '';
   let quote = null;
   let brackets = 0;
+  let dollar = 0;
   let i = 0;
   let line = 1;
   let stmtLine = 1;
@@ -109,7 +110,21 @@ export function splitStatements(script) {
     if (c === '[') { brackets += 1; buf += c; i += 1; continue; }
     if (c === ']') { brackets = Math.max(0, brackets - 1); buf += c; i += 1; continue; }
     if (brackets > 0) { buf += c; i += 1; continue; }
+    // Расширение переменной $(…): «//» внутри него — часть значения
+    // ($(Must_Include=lib://Data/vars.qvs)), а не комментарий.
+    if (rest === '$(') { dollar += 1; buf += c + '('; i += 2; continue; }
+    if (dollar > 0) {
+      if (c === '(') dollar += 1;
+      else if (c === ')') dollar -= 1;
+      buf += c;
+      if (c === '\n') line += 1;
+      i += 1;
+      continue;
+    }
     if (rest === '//') {
+      // SET/LET заканчиваются концом строки: «;» в комментарии не считается,
+      // и следующий оператор — новый, а не продолжение этого.
+      if (/^(SET|LET)\b/i.test(buf.trim())) push();
       const end = src.indexOf('\n', i);
       const text = src.slice(i, end === -1 ? src.length : end);
       comments.push({ text: text.replace(/^\/\/\s?/, ''), offset: i, line });
