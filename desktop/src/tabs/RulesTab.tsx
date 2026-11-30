@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import type { DomainId, RuleInfo, RulesConfig } from '../types.js';
 import { ALL_RULES } from '../../../src/rules/index.js';
 import { DEFAULT_DISABLED_RULES } from '../../../src/rules/settings.js';
+import { extraDisabledRules } from '../../../src/rules/config.js';
 
 /** Подписи доменов — как в остальном интерфейсе. */
 const DOMAIN_LABELS: Record<DomainId, string> = {
@@ -89,13 +90,15 @@ export default function RulesTab(props: Props) {
 
   // Выключенных сверх дефолта: именно они незаметно снимают проверки
   // (живой кейс «нет оценок» — 57 правил в disabled, включая модель).
-  const disabledCount = (rulesConfig?.rules.disabled ?? []).length;
-  const extraDisabled = disabledCount - DEFAULT_DISABLED_RULES.length;
+  // Считаем поимённо, а не «всего − дефолт»: иначе счётчик врал, когда часть
+  // дефолтных правил включена. Кнопка включает только лишние и не трогает
+  // выбор пользователя по дефолтным.
+  const extraDisabled = extraDisabledRules(rulesConfig?.rules.disabled ?? []);
 
-  /** Вернуть набор выключенных к заводскому дефолту (аудит 0.30.0). */
+  /** Включить правила, выключенные сверх заводского дефолта. */
   const resetDisabled = () => update((rules) => ({
     ...rules,
-    disabled: [...DEFAULT_DISABLED_RULES],
+    disabled: (rules.disabled ?? []).filter((id) => DEFAULT_DISABLED_RULES.includes(id)),
   }));
 
   const toggleRule = (id: string) => update((rules) => ({
@@ -205,10 +208,10 @@ export default function RulesTab(props: Props) {
 
       {/* Честный счётчик выключенных + сброс к заводскому дефолту (аудит 0.30.0):
           лишние правила в disabled незаметно снимают проверки — «нет оценок». */}
-      {extraDisabled > 0 && (
+      {extraDisabled.length > 0 && (
         <div className="warn row" style={{ gap: 10, alignItems: 'center' }}>
           <span>
-            ⚠ Выключено правил сверх дефолта: <b>{extraDisabled}</b> — проверки,
+            ⚠ Выключено правил сверх дефолта: <b>{extraDisabled.length}</b> — проверки,
             которые они выполняют, не запускаются (в «Оценке» и «Формировании»
             будет «Оценка неполная»).
           </span>

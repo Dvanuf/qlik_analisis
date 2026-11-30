@@ -65,6 +65,18 @@ export function defaultRulesConfig() {
 }
 
 /**
+ * Правила из списка выключенных, которых нет в заводском дефолте, — именно они
+ * снимают проверки сверх того, что выключено по умолчанию. Разность длин списков
+ * (0.30.0) врала: если часть дефолтных включена, счётчик занижался.
+ * @param {string[]} disabled
+ * @returns {string[]}
+ */
+export function extraDisabledRules(disabled) {
+  const base = new Set(DEFAULT_DISABLED_RULES);
+  return [...new Set(disabled ?? [])].filter((id) => !base.has(id));
+}
+
+/**
  * Читает конфигурацию правил из файла.
  * @param {string} path — путь к файлу
  * @returns {{rules: {disabled: string[], severity: Record<string, string>,
