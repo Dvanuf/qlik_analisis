@@ -168,6 +168,12 @@ function statusIcon(status: DoctorStep['status']): string {
   return '✕';
 }
 
+/** Номер текущего шага мастера: первый невыполненный. Выбор приложений —
+ * и одиночный appId, и галочки пакета: мастер не застревает на шаге 3. */
+export function wizardStep(signedIn: boolean, appsLoaded: boolean, appSelected: boolean): number {
+  return !signedIn ? 0 : (!appsLoaded ? 1 : (!appSelected ? 2 : 3));
+}
+
 export default function ConnectTab(props: Props) {
   const {
     scoresByApp, serverProfile, onServerProfile, onSessionSaved,
@@ -305,7 +311,9 @@ export default function ConnectTab(props: Props) {
 
   const signedIn = Boolean(cookie);
   const appsLoaded = apps.length > 0;
-  const appSelected = Boolean(appId);
+  // Выбор сделан и одиночным приложением, и галочками пакета: иначе мастер
+  // застревал на шаге «Выбрать приложение», даже когда галочки уже стоят.
+  const appSelected = Boolean(appId) || selectedIds.length > 0;
 
   // Состояние блока «Как подключиться» запоминается между запусками.
   useEffect(() => { localStorage.setItem('qa.howto.open', howtoOpen ? '1' : '0'); }, [howtoOpen]);
@@ -327,8 +335,7 @@ export default function ConnectTab(props: Props) {
     return () => document.removeEventListener('mousedown', onClick);
   }, [open]);
 
-  /** Номер текущего шага: первый невыполненный. */
-  const currentStep = !signedIn ? 0 : (!appsLoaded ? 1 : (!appSelected ? 2 : 3));
+  const currentStep = wizardStep(signedIn, appsLoaded, appSelected);
 
   // Аудит C13: uniq-опции — общий помощник (было три копии).
   const streams = useMemo(() => uniqSorted(apps.map((a) => a.stream || 'не указан')), [apps]);
@@ -465,7 +472,9 @@ export default function ConnectTab(props: Props) {
           </li>
         </ol>
         <p className="muted small">
-          Проверяем {ruleInfo?.total ?? 49} правил в 4 категориях (Quality · Resources · Practices · Script).
+          {ruleInfo
+            ? `Проверяем ${ruleInfo.total} правил в 4 категориях (Quality · Resources · Practices · Script).`
+            : 'Проверки в 4 категориях (Quality · Resources · Practices · Script) — число покажем после загрузки каталога.'}
           Отчёты: «Документы/QlikAnalyzer». Лог входа: <code>hub-login.log</code> рядом с данными приложения.
         </p>
       </details>
@@ -532,19 +541,14 @@ export default function ConnectTab(props: Props) {
       {/* --- Вторичные действия --- */}
       <div className="actions">
         <span className="muted small" style={{ alignSelf: 'center' }}>Дополнительно:</span>
-        <button onClick={onSignIn} disabled={signingIn}>
-          {signedIn ? 'Войти в хаб заново' : 'Войти в хаб'}
-        </button>
+        {signedIn && (
+          <button onClick={onSignIn} disabled={signingIn}>Войти заново</button>
+        )}
         <button onClick={onDoctor} disabled={Boolean(busy)}>Проверить подключение</button>
         <button onClick={onAnalyzeFile} disabled={Boolean(busy)}>Анализ файла…</button>
         <button onClick={() => onAnalyzeAll()} disabled={Boolean(busy) || batchRunning}>
           Анализировать все
         </button>
-        {selectedIds.length > 0 && (
-          <button onClick={() => onAnalyzeAll(selectedIds)} disabled={Boolean(busy) || batchRunning}>
-            Анализировать выбранные ({selectedIds.length})
-          </button>
-        )}
         {batchRunning && <button onClick={onCancelBatch}>Прервать</button>}
       </div>
 

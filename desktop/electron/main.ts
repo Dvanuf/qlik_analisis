@@ -211,6 +211,44 @@ async function runSmokeCheck(): Promise<void> {
         if (!connectParsed.qrsInputs) {
           throw new Error('В блоке репозитория QRS нет полей ввода');
         }
+        // Аудит B-группа: дубли кнопок и выдуманные числа. Без сессии у входа
+        // в хаб одна точка (главная кнопка), «Войти заново» не показывается;
+        // «49 правил» заменено честной формулировкой.
+        const connectDupes = await win.webContents.executeJavaScript(`
+          (function () {
+            var texts = Array.prototype.map.call(document.querySelectorAll('button'), function (b) { return b.textContent || ''; });
+            return JSON.stringify({
+              signin: texts.filter(function (t) { return t.indexOf('Войти в хаб') === 0; }).length,
+              again: texts.filter(function (t) { return t === 'Войти заново'; }).length,
+              analyzeSelected: texts.filter(function (t) { return t.indexOf('Анализировать выбранные') === 0; }).length,
+              fake49: document.body.textContent.indexOf('49 правил') !== -1,
+              steps: document.querySelectorAll('.wizard .step').length,
+              current: (document.querySelector('.wizard .step.current') || {}).textContent || ''
+            });
+          })()
+        `);
+        const dupesParsed = JSON.parse(String(connectDupes)) as {
+          signin: number; again: number; analyzeSelected: number; fake49: boolean; steps: number; current: string;
+        };
+        // Ровно одна точка входа в хаб: до входа — главная кнопка,
+        // после — «Войти заново» в «Дополнительно».
+        if (dupesParsed.signin + dupesParsed.again !== 1) {
+          throw new Error(`Точки входа в хаб: «Войти в хаб» ${dupesParsed.signin}, «Войти заново» ${dupesParsed.again} (ожидалась одна)`);
+        }
+        if (dupesParsed.analyzeSelected > 0) {
+          throw new Error(`«Анализировать выбранные» без выбора: ${dupesParsed.analyzeSelected}`);
+        }
+        if (dupesParsed.fake49) {
+          throw new Error('Выдуманное «49 правил» показывается без каталога правил');
+        }
+        if (dupesParsed.steps !== 4) {
+          throw new Error(`Мастер состоит из ${dupesParsed.steps} шагов вместо 4`);
+        }
+        // Без загруженного списка мастер дальше шага 2 уйти не может.
+        const stepOk = dupesParsed.current.includes('Войти в хаб') || dupesParsed.current.includes('Загрузить список');
+        if (!stepOk) {
+          throw new Error(`Мастер ушёл вперёд без списка приложений: ${dupesParsed.current.slice(0, 60)}`);
+        }
 
 
         // Вкладка «Анализ»: поиск по выражению и сворачиваемые правки.
