@@ -100,3 +100,30 @@ export function shouldFail(bySeverity, level = 'none') {
   if (level === 'info') return (s.error ?? 0) > 0 || (s.warning ?? 0) > 0 || (s.info ?? 0) > 0;
   return false;
 }
+
+/**
+ * JUnit XML пакетного прогона (CLI analyze-all): один корень, на каждое
+ * приложение — свой testsuite (собран из buildJUnitXml без шапки и корня).
+ * @param {Array<{appName?: string, title?: string, appId?: string,
+ *   findings?: object[], ruleStats?: object[]}>} results
+ * @returns {string} XML
+ */
+export function buildJUnitBatchXml(results) {
+  const list = Array.isArray(results) ? results : [];
+  const parts = list.map((r) => buildJUnitXml({
+    appName: r?.appName ?? r?.title ?? r?.appId ?? 'app',
+    findings: r?.findings,
+    ruleStats: r?.ruleStats,
+  }));
+  const attr = (x, name) => Number(new RegExp(`${name}="(\\d+)"`).exec(x)?.[1] ?? 0);
+  const tests = parts.reduce((n, x) => n + attr(x, 'tests'), 0);
+  const failures = parts.reduce((n, x) => n + attr(x, 'failures'), 0);
+  const suites = parts.map((x) => x.split('\n').slice(2, -2).join('\n'));
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<testsuites name="qlik-analyzer: batch (${list.length} apps)" tests="${tests}" failures="${failures}">`,
+    ...suites,
+    '</testsuites>',
+    '',
+  ].join('\n');
+}

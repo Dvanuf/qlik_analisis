@@ -269,7 +269,7 @@
   Файлы: `test/github-sync.test.js`, `test/gitlab-sync.test.js`.
 - [ ] **3.3 Живая проверка.** GitLab — 2 приложения, GitHub — 1 репозиторий. Ваши шаги:
   доступ и имена репозиториев.
-- [ ] **3.4 CLI: JUnit для `analyze-all`.** Файлы: `bin/analyze.js`, тест.
+- [x] **3.4 CLI: JUnit для `analyze-all`.** *(готово 30.11.2026)* Файлы: `bin/analyze.js`, тест.
 - [ ] **3.5 Релиз 0.40.0** — рискованный шаг, публикация.
 
 ### 6.4. Проверка поведением → 0.41.0
@@ -305,6 +305,12 @@
   выше скрипта (compareDocumentPosition), раскрывается, форма GitHub и кнопки на месте.
   SSR-тест `repo-sync-card.test.js`. Нюанс: блок в smoke пришлось поставить до секции
   «Модель данных» — проверки `scriptParsed` сами стоят после секции «ИИ-чат».
+- 30.11.2026 — шаг 3.4. `buildJUnitBatchXml(results)` в `src/report/junit.js` — композиция
+  per-app `buildJUnitXml` (корень «batch (N apps)», testsuite на приложение, суммы tests/
+  failures); CLI `analyze-all --junit <путь>` пишет его ДО выхода по порогу (урок 1.3).
+  Проверка: +1 тест в junit.test.js (6/6 с CLI-тестами), полный прогон. Живой прогон
+  analyze-all не выполнялся (нужен сервер) — путь записи тот же, что у проверенного
+  в 1.3 analyze.
 - 30.11.2026 — шаг 3.2. Сетевые функции впервые запущены против реального HTTP:
   локальная заглушка (node:http) на 127.0.0.1 ловит запросы node:http — дерево
   (`?recursive=1`), raw-содержимое, 404, 401, NFD-имена. `test/github-sync.test.js`

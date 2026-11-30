@@ -13,7 +13,7 @@ import { extractFromEngine } from '../src/extract/engine.js';
 import { extractFromFile } from '../src/connectors/file.js';
 import { analyze } from '../src/analyzer.js';
 import { renderHtml } from '../src/report/html.js';
-import { buildJUnitXml, shouldFail } from '../src/report/junit.js';
+import { buildJUnitXml, buildJUnitBatchXml, shouldFail } from '../src/report/junit.js';
 import { runDoctor } from '../src/cli/doctor.js';
 import {
   loadConfig, loadDotEnv, resolveTarget, resolveRules, resolvePaths, resolveQrs,
@@ -104,7 +104,7 @@ qlik-analyzer — анализ качества приложений Qlik Sense 
   --out <report.html>     HTML-отчёт
   --json <findings.json>  находки в JSON
   --graph <graph.json>    извлечённый граф приложения
-  --junit <junit.xml>     находки в JUnit XML для CI
+  --junit <junit.xml>     находки в JUnit XML для CI (analyze: приложение; analyze-all: пакет)
   --fail-on <error|warning|info|none>   код возврата для CI
   --enable/--disable <ID,…>         включение/выключение правил
 `);
@@ -271,6 +271,11 @@ async function main() {
       + `(ошибок ${totals.bySeverity.error ?? 0}, предупреждений ${totals.bySeverity.warning ?? 0})`);
     console.log(`Сводный отчёт: ${summaryHtml}`);
     console.log(`JSON: ${summaryPath}`);
+    // JUnit пишется до выхода по порогу: CI должен получить отчёт и при провале.
+    if (args.junit) {
+      const p = writeOut(resolve(args.junit), buildJUnitBatchXml(results));
+      console.log(`JUnit XML: ${p}`);
+    }
     if (totals.bySeverity.error > 0) process.exit(1);
     return;
   }

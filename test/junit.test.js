@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildJUnitXml, shouldFail } from '../src/report/junit.js';
+import { buildJUnitXml, buildJUnitBatchXml, shouldFail } from '../src/report/junit.js';
 
 const findings = [
   { ruleId: 'S010', severity: 'error', title: 'Незакрытая строка', message: 'Строка 10: <незакрыто> & "кавычки"', recommendation: 'Закрыть строку', domain: 'script', count: 1 },
@@ -39,4 +39,19 @@ test('shouldFail: уровни error/warning/info/none', () => {
   assert.equal(shouldFail(s, 'info'), true);
   assert.equal(shouldFail({ error: 1, warning: 0, info: 0 }, 'error'), true);
   assert.equal(shouldFail(undefined, 'error'), false);
+});
+
+test('buildJUnitBatchXml: корень пакета, testsuite на приложение, суммы', () => {
+  const xml = buildJUnitBatchXml([
+    { appName: 'Продажи', findings: findings.slice(0, 1), ruleStats: [] },
+    { title: 'Склад', findings: [], ruleStats: [{ id: 'S002', title: 'Без WHERE', domain: 'script', skipped: true }] },
+    { appId: 'x3', findings: [] },
+  ]);
+  assert.ok(xml.includes('<testsuites name="qlik-analyzer: batch (3 apps)"'), 'нет корня пакета');
+  assert.ok(xml.includes('<testsuite name="Продажи"'), 'нет testsuite приложения');
+  assert.ok(xml.includes('<testsuite name="Склад"'), 'имя берётся из title');
+  assert.ok(xml.includes('<testsuite name="x3"'), 'имя берётся из appId');
+  assert.ok((xml.match(/<testsuite /g) ?? []).length === 3, 'не по testsuite на приложение');
+  assert.ok(xml.includes('failures="1"'), 'сумма failures не по всем приложениям');
+  assert.ok(!xml.includes('<?xml version="1.0"', xml.split('<?xml version="1.0"').length - 1 === 1), 'шапка не одна');
 });
