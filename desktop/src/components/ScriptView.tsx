@@ -24,6 +24,7 @@ type Props = {
 };
 
 export default function ScriptView({ tokens, anchors, added, match, classesFor, innerRef, onScroll }: Props): ReactElement {
+  // id «sl-N» — по нему «Скрипт загрузки» прокручивает к строке (поиск, находка, «перейти»).
   return (
     <div className="codeview senseview" ref={innerRef} onScroll={onScroll}>
       {tokens.map((parts: Token[], i) => {
@@ -36,7 +37,7 @@ export default function ScriptView({ tokens, anchors, added, match, classesFor, 
           classesFor?.(n) ?? '',
         ].join('');
         return (
-          <div key={n} className={cls}>
+          <div key={n} id={`sl-${n}`} className={cls}>
             <span className="n">{n}</span>
             <span className="c">{parts.map((t, j) => t.k === 'plain' ? <span key={j}>{t.t}</span> : <span key={j} className={`tk-${t.k}`}>{t.t}</span>)}</span>
           </div>

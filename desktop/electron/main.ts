@@ -112,6 +112,7 @@ async function runSmokeCheck(): Promise<void> {
   if (!win) return;
   // Ошибки рендера: падение любой вкладки делает окно пустым — фиксируем.
   const consoleErrors: string[] = [];
+  let smokeFailed = false;
   win.webContents.on('console-message', (_e, level, message) => {
     if (level >= 2) consoleErrors.push(message.slice(0, 300));
   });
@@ -348,8 +349,25 @@ async function runSmokeCheck(): Promise<void> {
             }
             var overflowProbe = de.scrollWidth - de.clientWidth;
             if (probe && probe.parentNode) probe.parentNode.removeChild(probe);
+            // Навигация к строке (поиск, находка, «перейти к строке») идёт по id «sl-N»
+            // (0.36.0: общий рендер потерял id — переходы молча перестали работать).
+            var last = code ? code.querySelector('.codeview > .l:last-child') : null;
+            var lineIdOk = false;
+            var lineInView = false;
+            if (code && last) {
+              var target = document.getElementById('sl-' + last.querySelector('.n').textContent);
+              lineIdOk = !!target;
+              if (target) {
+                target.scrollIntoView({ block: 'center' });
+                var cr = code.getBoundingClientRect();
+                var tr = target.getBoundingClientRect();
+                lineInView = tr.top >= cr.top - 1 && tr.bottom <= cr.bottom + 1;
+              }
+            }
             return JSON.stringify({
               lines: document.querySelectorAll('.codeview .l').length,
+              lineIdOk: lineIdOk,
+              lineInView: lineInView,
               findings: document.querySelectorAll('.srclist li').length,
               jumpField: document.querySelectorAll('.lnjump input').length,
               // Горизонтальное переполнение окна — регрессия вёрстки вкладки «Скрипт загрузки».
@@ -406,6 +424,8 @@ async function runSmokeCheck(): Promise<void> {
         `);
 
         const scriptParsed = JSON.parse(String(script)) as {
+          lineIdOk?: boolean;
+          lineInView?: boolean;
           overflowX?: number;
           overflowProbe?: number;
           codeWidth?: number;
@@ -416,6 +436,9 @@ async function runSmokeCheck(): Promise<void> {
         }
         if ((scriptParsed.overflowProbe ?? 0) > 1) {
           throw new Error(`Длинная строка скрипта выходит за окно: ${scriptParsed.overflowProbe}px`);
+        }
+        if (!scriptParsed.lineIdOk || !scriptParsed.lineInView) {
+          throw new Error('Строки скрипта без id «sl-N» — не работает переход к строке (поиск, находка, «перейти»)');
         }
 
         // ИИ-слой: обработчики IPC должны быть зарегистрированы при старте приложения.
@@ -627,9 +650,12 @@ async function runSmokeCheck(): Promise<void> {
         }, null, 2));
       } catch (err) {
         console.error('SMOKE FAILED', err);
-        process.exitCode = 1;
+        smokeFailed = true;
       } finally {
-        app.quit();
+        // app.quit() выходит с кодом 0 даже при process.exitCode = 1 — затвор
+        // релиза не замечал провал. При провале выходим явно с кодом 1.
+        if (smokeFailed) app.exit(1);
+        else app.quit();
       }
     })();
   });
