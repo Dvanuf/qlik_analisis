@@ -146,3 +146,15 @@ test('render: без ошибок React в консоли (например, <ti
   render(analysisWith({ tables }));
   assert.deepEqual(reactErrors, []);
 });
+
+test('render: у пары таблиц с несколькими связями — одна подпись с «+N»', () => {
+  const tables = [table('A', [field('Код', { key: true })]), table('B', [field('Код', { key: true })])];
+  const links = [
+    { from: 'a', to: 'b', field: 'код', kind: '1:1' },
+    { from: 'b', to: 'a', field: 'код', kind: 'm:n' },
+  ];
+  const html = render(analysisWith({ tables, links }));
+  const labels = [...html.matchAll(/class="ms-linklabel"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  assert.equal(labels.length, 1, `подписей связи больше одной: ${JSON.stringify(labels)}`);
+  assert.ok(labels[0].includes('+1'), `в подписи пары нет «+1»: ${labels[0]}`);
+});

@@ -78,8 +78,12 @@ type Props = {
   onOpenRefactor?: () => void;
   /** Правило, по которому надо раскрыть находки (кнопка «Открыть» в «Оценке»). */
   focusRule?: string | null;
+  /** Таблица из «Формирования» («Показать в Анализе»): структурный фильтр по находкам таблицы. */
+  tableFilter?: string | null;
   /** Сообщить наверх, что фокус-правило применено. */
   onFilterUsed?: () => void;
+  /** Таблица-фильтр израсходована (скопирована в локальное состояние). */
+  onTableFilterUsed?: () => void;
   /** Переход к вкладке «Модель данных». */
   onOpenModel?: () => void;
   /** Переход к вкладке «Правила» — кнопка «Настроить правило» в паттерне. */
@@ -182,7 +186,7 @@ function PatternRows(props: {
 export default function AnalysisTab(props: Props) {
   const {
     analysis, refactorCount, onGoConnect, onNote, onExport, onExportScript, onExportDataModel,
-    focusRule, onFilterUsed,
+    focusRule, onFilterUsed, tableFilter, onTableFilterUsed,
     rulesConfig, onSaveRulesConfig, onOpenScript, onOpenRefactor, onOpenModel, onAskAi,
     onOpenRules,
   } = props;
@@ -194,6 +198,8 @@ export default function AnalysisTab(props: Props) {
   const [sevFilter, setSevFilter] = useState<Set<Severity>>(new Set());
   const [catFilter, setCatFilter] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
+  // Структурный фильтр «Таблица: …» — из «Формирования» («Показать в Анализе»).
+  const [tableF, setTableF] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('severity');
   const [sortAsc, setSortAsc] = useState(true);
   const [showSuppressed, setShowSuppressed] = useState(false);
@@ -203,6 +209,12 @@ export default function AnalysisTab(props: Props) {
   const [exprQuery, setExprQuery] = useState('');
 
   // Фокус-правило из «Оценки»: подставляется в поиск один раз.
+  useEffect(() => {
+    if (tableFilter) {
+      setTableF(tableFilter);
+      onTableFilterUsed?.();
+    }
+  }, [tableFilter]);
   useEffect(() => {
     if (focusRule) {
       setSearch(focusRule);
@@ -247,6 +259,9 @@ export default function AnalysisTab(props: Props) {
     const list = findings.filter((f) => {
       if (sevFilter.size && !sevFilter.has(f.severity as Severity)) return false;
       if (catFilter.size && !catFilter.has(f.category)) return false;
+      // Таблица — по факту находки, а не подстрокой поиска: клик из
+      // «Формирования» показывает именно находки этой таблицы.
+      if (tableF && String(f.table ?? '').toLowerCase() !== tableF.toLowerCase()) return false;
       if (q) {
         const hay = `${f.ruleId} ${f.title} ${f.message} ${f.detail ?? ''} ${f.target?.name ?? ''} ${f.table ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -265,7 +280,7 @@ export default function AnalysisTab(props: Props) {
         default: return 0;
       }
     });
-  }, [findings, sevFilter, catFilter, search, sortKey, sortAsc]);
+  }, [findings, sevFilter, catFilter, search, tableF, sortKey, sortAsc]);
 
   /**
    * Сводка по доменам: сколько проверок, сколько нарушено, сколько мест.
@@ -577,6 +592,11 @@ export default function AnalysisTab(props: Props) {
             {activeDomain ? (
               <button className="chip active" onClick={() => setActiveDomain(null)}>
                 {DOMAIN_LABELS[activeDomain]} ✕
+              </button>
+            ) : null}
+            {tableF ? (
+              <button className="chip active" onClick={() => setTableF(null)} title="Снять фильтр по таблице">
+                Таблица: {tableF} ✕
               </button>
             ) : null}
           </div>

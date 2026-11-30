@@ -394,3 +394,12 @@ test('ScoreTab→RefactorTab: «Применить» передаёт прави
   assert.ok(REFACTOR_TAB.includes('fixitem--target'), 'нет подсветки целевой правки');
   assert.ok(STYLES.includes('.fixitem--target'), 'нет стиля подсветки');
 });
+
+test('«Показать в Анализе» из «Формирования» — структурный фильтр по таблице', () => {
+  const ANALYSIS_TAB = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'tabs', 'AnalysisTab.tsx'), 'utf8');
+  assert.ok(ANALYSIS_TAB.includes('tableFilter'), 'AnalysisTab: нет пропа tableFilter');
+  assert.ok(ANALYSIS_TAB.includes("String(f.table ?? '').toLowerCase() !== tableF.toLowerCase()"),
+    'фильтр не по таблице находки');
+  assert.ok(ANALYSIS_TAB.includes('Таблица: {tableF}'), 'нет чипа таблицы');
+  assert.ok(APP.includes('setAnalysisTable(name)'), 'App не прокидывает таблицу из «Формирования»');
+});

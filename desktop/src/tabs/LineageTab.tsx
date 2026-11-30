@@ -12,7 +12,7 @@
  * промежуточными), «текущая финальная», «рекомендованная — после правок».
  * Проблемы — бейджами по типам, чипы-фильтры подсвечивают проблемное.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisResult, SchemaProblems, SchemaTable } from '../types.js';
 import { SOURCE_KIND_LABELS } from '../../../src/script/lineage.js';
 import { canonicalFieldName } from '../../../src/normalize.js';
@@ -150,6 +150,11 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
   // Выбранная таблица: { key: состояние, table } — для панели деталей.
   const [selTable, setSelTable] = useState<{ key: StateKey; table: SchemaTable } | null>(null);
   const [selField, setSelField] = useState<{ key: StateKey; table: SchemaTable; field: SchemaTable['fields'][number] } | null>(null);
+  // Панель деталей ниже схем: при выборе таблицы/поля к ней прокручивают.
+  const detailsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (selTable || selField) detailsRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [selTable, selField]);
   // Раскрытые секции-аккордеоны: по умолчанию — текущая финальная модель.
   const [openSections, setOpenSections] = useState<Set<StateKey>>(new Set(['final']));
   const [filter, setFilter] = useState<FilterKey>('all');
@@ -278,8 +283,17 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
 
   /** Схема одного состояния. */
   const renderState = (key: StateKey) => {
+    // Подписи связей: одна на пару таблиц (несколько связей пары — «+N»).
+    const pairKeyOf = (l: { from: string; to: string }) => {
+      const a = canonicalFieldName(l.from);
+      const b = canonicalFieldName(l.to);
+      return a < b ? `${a}|${b}` : `${b}|${a}`;
+    };
+    const pairCount = new Map<string, number>();
+    const pairEmitted = new Set<string>();
     const lay = layouts![key];
     const st = key === 'asBuilt' ? schema.asBuilt : key === 'afterFix' ? schema.afterFix : schema.final;
+    for (const l of st.links) pairCount.set(pairKeyOf(l), (pairCount.get(pairKeyOf(l)) ?? 0) + 1);
     const { pos, W, HDR, ROW, SHOW, width, height, fieldY, canon } = lay;
     const boxPos = (tc: string) => pos.get(tc) ?? null;
     return (
@@ -299,6 +313,8 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
             </marker>
           </defs>
 
+          {/* Подпись связи — одна на пару таблиц: несколько связей пары
+              обозначены «+N», иначе подписи накладывались друг на друга. */}
           {st.links.map((l, i) => {
             const a = boxPos(l.from);
             const b = boxPos(l.to);
@@ -309,9 +325,16 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
             const x2 = b.x, y2 = fy2 ?? b.y + b.h / 2;
             const mx = (x1 + x2) / 2;
             const cls = l.kind === 'm:n' ? 'ms-link ms-link-mn' : l.kind === '1:1' ? 'ms-link ms-link-11' : 'ms-link';
-            const label = l.field
+            const pk = pairKeyOf(l);
+            const nOfPair = pairCount.get(pk) ?? 1;
+            let label = l.field
               ? (l.kind === 'key' ? cut(l.field, 18) : `${cut(l.field, 14)} · ${l.kind === '1:1' ? '1:1' : 'M:N'}`)
               : (CHAIN_LABELS[l.kind] ?? '');
+            if (nOfPair > 1) {
+              // Первая подпись пары получает «+N», остальные не подписываются.
+              label = pairEmitted.has(pk) ? '' : `${label} +${nOfPair - 1}`;
+            }
+            pairEmitted.add(pk);
             return (
               <g key={`${l.from}|${l.to}|${l.field ?? l.kind}|${i}`}>
                 <path
@@ -587,7 +610,7 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
         );
       })}
 
-      {/* Детали таблицы */}
+      {/* Детали таблицы (detailsRef — автопрокрутка к панели при выборе) */}
       {selTable && !selField && (() => {
         const t = selTable.table;
         const pbt = t.problemsByType;
@@ -603,7 +626,7 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
           ...(pbt.overload > 0 ? [{ cls: 'warning', label: `перегрузка ${pbt.overload}%` }] : []),
         ];
         return (
-          <div className="card" style={{ marginTop: 12 }}>
+          <div className="card" style={{ marginTop: 12 }} ref={detailsRef}>
             <h3>
               Таблица: {t.name}
               {t.dropped && <span className="pill error" style={{ marginLeft: 8 }}>✖ DROP</span>}
@@ -664,7 +687,7 @@ export default function LineageTab({ analysis, onOpenAnalysis, onGoConnect }: Pr
 
       {/* Детали поля */}
       {selField && (
-        <div className="card" style={{ marginTop: 12 }}>
+        <div className="card" style={{ marginTop: 12 }} ref={detailsRef}>
           <h3>
             Поле: {selField.field.name}
             <span className="muted small" style={{ marginLeft: 8 }}>таблица {selField.table.name}</span>

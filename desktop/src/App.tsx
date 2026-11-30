@@ -1018,6 +1018,9 @@ export default function App() {
 
   // Правило, по которому надо раскрыть «Анализ» (кнопка «Открыть» в «Оценке»).
   const [analysisFilter, setAnalysisFilter] = useState<string | null>(null);
+  // Таблица для «Показать в Анализе» из «Формирования»: структурный фильтр,
+  // а не подстановка текста в поиск.
+  const [analysisTable, setAnalysisTable] = useState<string | null>(null);
 
   // Фокус «показать в скрипте»: строки и правило находки — «Скрипт загрузки»
   // подсвечивает место и прокручивает к нему.
@@ -1299,6 +1302,8 @@ export default function App() {
           onOpenScript={(focus) => { setScriptFocus(focus ?? null); setTab('script'); }}
           focusRule={analysisFilter}
           onFilterUsed={() => setAnalysisFilter(null)}
+          tableFilter={analysisTable}
+          onTableFilterUsed={() => setAnalysisTable(null)}
           onOpenRefactor={() => setTab('refactor')}
           onOpenModel={() => setTab('model')}
           onOpenRules={() => setTab('rules')}
@@ -1336,7 +1341,7 @@ export default function App() {
           analysis={analysis}
           onGoConnect={() => setTab('connect')}
           onOpenAnalysis={(name) => {
-            setAnalysisFilter(name);
+            setAnalysisTable(name);
             setTab('analysis');
           }}
         />
