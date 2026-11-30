@@ -6,7 +6,7 @@
  * (score v2: domains, top, forecast, wasted), ничего не пересчитывается
  * на месте. Группа приложений читает последний пакетный прогон.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { DOMAIN_ORDER, DOMAIN_LABELS } from '../../../src/rules/domains.js';
 import { v2Info } from '../v2fallback.js';
 import { aggregateGroup } from '../../../src/score/index.js';

@@ -7,9 +7,9 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } from 'electron';
 import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, appendFileSync, renameSync, readdirSync, Dirent} from 'node:fs';
 import { resolve as resolvePath, resolve } from 'node:path';
-import enigma from 'enigma.js';
-import NodeWebSocket from 'ws';
-import { extractFromEngine, buildEngineUrl, ENIGMA_SCHEMA } from '../../src/extract/engine.js';
+
+
+import { extractFromEngine } from '../../src/extract/engine.js';
 import { listApps } from '../../src/extract/session.js';
 import { appUrl } from '../../src/extract/url.js';
 import { analyze } from '../../src/analyzer.js';
@@ -253,32 +253,6 @@ ipcMain.handle('core:open-dialog', async () => {
 // renderer их не вызывает, а чтение произвольного файла по пути из renderer —
 // лишняя опасная поверхность.
 
-/**
- * Открывает сессию к движку Qlik и отдаёт глобальный объект.
- * Один и тот же путь используется для списка приложений и анализа.
- */
-async function openQix(opts: {
-  url: string; cookie?: string; xrfKey?: string; csrfToken?: string; user?: string;
-  password?: string; insecure?: boolean; appId?: string;
-}) {
-  const headers: Record<string, string> = {};
-  if (opts.cookie) headers.Cookie = opts.cookie;
-  if (opts.xrfKey) headers['X-Qlik-XrfKey'] = opts.xrfKey;
-  if (opts.user && opts.password) {
-    headers.Authorization = `Basic ${Buffer.from(`${opts.user}:${opts.password}`).toString('base64')}`;
-  }
-  const url = buildEngineUrl(opts.url, { csrfToken: opts.csrfToken, appId: opts.appId });
-  const session = enigma.create({
-    schema: ENIGMA_SCHEMA,
-    url,
-    createSocket: (u: string) => new NodeWebSocket(u, {
-      headers,
-      ...(opts.insecure ? { rejectUnauthorized: false } : {}),
-    }) as unknown as WebSocket,
-  });
-  const qix = await session.open();
-  return { qix, session, url };
-}
 
 /** Пакетный анализ всех приложений сервера с прогрессом и возможностью отмены. */
 let batchCancelRequested = false;

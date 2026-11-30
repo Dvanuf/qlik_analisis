@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { cleanEngineUrl } from '../../src/extract/url.js';
-import { includeKey, parseIncludeLines } from '../../src/extract/includes.js';
 import { stageLabel } from '../../src/extract/progress.js';
 import { SCOPE_LABELS } from '../../src/rules/scopes.js';
 import ConnectTab from './tabs/ConnectTab.js';
@@ -19,7 +18,7 @@ import { buildRefactoredScript } from '../../src/script/refactor.js';
 import type {
   AnalysisResult, AnalyzeProgress, AppInfo, AppItem, BatchItem, BatchProgress, BatchTotals,
   Comparison, DoctorStep, Finding, HistoryRun, LibraryFunction, Platform, QrsStatus,
-  RuleInfo, RulesConfig, Severity, Tab,
+  RuleInfo, RulesConfig, Tab,
 } from './types.js';
 
 
@@ -144,11 +143,6 @@ declare global {
   }
 }
 
-const SEVERITIES: { id: Severity; label: string }[] = [
-  { id: 'error', label: 'Ошибка' },
-  { id: 'warning', label: 'Предупреждение' },
-  { id: 'info', label: 'Замечание' },
-];
 
 /** Вкладки в порядке панели: индекс + 1 = номер горячей клавиши. */
 /**
@@ -192,8 +186,6 @@ const SERVER_PROFILES = [
   },
 ] as const;
 
-type ServerProfileId = (typeof SERVER_PROFILES)[number]['id'];
-
 const TAB_LABELS: Record<Tab, string> = {
   score: 'Оценка',
   connect: 'Подключение',
@@ -229,11 +221,6 @@ const TAB_ICONS: Record<Tab, ReactElement> = {
   rules: ICON(<><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></>),
 };
 
-const PLATFORMS: { id: Platform; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Определить автоматически', hint: 'По типам объектов приложения — так надёжнее' },
-  { id: 'qlik-sense', label: 'Qlik Sense', hint: 'QIX App API: объекты, master items, закладки' },
-  { id: 'qlikview', label: 'QlikView 12', hint: 'Doc API: скрипт и модель данных' },
-];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('connect');
@@ -297,8 +284,6 @@ export default function App() {
   // Находка, по которой пользователь хочет спросить ИИ.
   const [aiFocus, setAiFocus] = useState<Finding | null>(null);
 
-  const [ruleSearch, setRuleSearch] = useState('');
-  const [ruleCat, setRuleCat] = useState('all');
   const [hubStatus, setHubStatus] = useState('');
   // Вход в хаб идёт в отдельном окне: интерфейс при этом не блокируется.
   const [signingIn, setSigningIn] = useState(false);
@@ -588,13 +573,6 @@ export default function App() {
     setBusy('');
   }
 
-  /** Размер файла приложения: неизвестные значения не выдаём за «0 МБ». */
-  function formatSize(size?: number | null): string {
-    if (size == null) return 'размер неизвестен';
-    if (size <= 0) return 'размер неизвестен';
-    if (size < 1048576) return '< 1 МБ';
-    return `${Math.round(size / 1048576).toLocaleString('ru-RU')} МБ`;
-  }
 
   async function loadApps() {
     setBusy('Загрузка списка приложений…');
@@ -941,16 +919,6 @@ export default function App() {
     }
   }
 
-  /** Выгрузка плоской таблицы в Excel. */
-  async function exportXlsx() {
-    try {
-      const res = await window.qa.exportFindingsXlsx({ rows: flatRows(), fileName: 'Находки' });
-      showToast(`Excel сохранён: ${res.path}`);
-    } catch (err) {
-      showToast(`Не удалось сохранить Excel: ${String(err)}`);
-    }
-  }
-
   async function analyzeFile() {
     setBusy('Выбор файла…');
     const file = await window.qa.openDialog();
@@ -964,24 +932,6 @@ export default function App() {
     }
     setBusy('');
   }
-
-  const categories = useMemo(
-    () => (ruleInfo ? ruleInfo.categories.map((c) => c.name) : []),
-    [ruleInfo],
-  );
-
-  const filteredRules = useMemo(() => {
-    const all = ruleInfo?.rules ?? [];
-    return all.filter((r) => {
-      if (ruleCat !== 'all' && r.category !== ruleCat) return false;
-      if (ruleSearch.trim()) {
-        const q = ruleSearch.trim().toLowerCase();
-        const hay = `${r.id} ${r.title} ${r.description} ${r.recommendation}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [ruleInfo, ruleCat, ruleSearch]);
 
   // История всех прогонов: ЕДИНЫЙ источник для колонки «Последняя оценка»,
   // трендов группы («Оценка») и динамики («Сводный») — перечитывается после
@@ -1047,11 +997,6 @@ export default function App() {
     localStorage.setItem('qa.ui-scale', String(uiScale));
   }, [uiScale]);
 
-  const toggle = <T,>(set: Set<T>, value: T) => {
-    const next = new Set(set);
-    if (next.has(value)) next.delete(value); else next.add(value);
-    return next;
-  };
 
   const currentApp = apps.find((a) => a.id === appId);
   const appTitle = analysis?.appName ?? currentApp?.title ?? 'Приложение не выбрано';
@@ -1353,7 +1298,6 @@ export default function App() {
           allRuns={allRuns}
           appsCount={apps.length}
           onExportCsv={() => void exportCsv()}
-          onExportXlsx={() => void exportXlsx()}
           onPrintReport={(html) => void printScoreReport(html)}
           history={history}
           comparison={comparison}

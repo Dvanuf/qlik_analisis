@@ -184,12 +184,12 @@ export function wizardStep(signedIn: boolean, appsLoaded: boolean, appSelected: 
 export default function ConnectTab(props: Props) {
   const {
     scoresByApp, serverProfile, onServerProfile, onSessionSaved,
-    url, onUrl, insecure, onInsecure, platform, onPlatform,
+    url, onUrl, insecure, onInsecure,
     user, onUser, password, onPassword, cookie, onCookie, xrfKey, onXrfKey, csrfToken, onCsrfToken,
-    apps, appId, onAppId, selectedIds, onSelectedIds,
+    apps, appId, selectedIds, onSelectedIds,
     doctorSteps, hubStatus, metaNote, busy, batchRunning, batchProgress, ruleInfo,
     signingIn, sessionAt, sessionError,
-    onSignIn, onLoadApps, onAnalyze, onAnalyzeAll, onAnalyzeFile, onDoctor, onCancelBatch,
+    onSignIn, onLoadApps, onAnalyzeAll, onAnalyzeFile, onDoctor, onCancelBatch,
     onRefreshSession,
   } = props;
 
@@ -370,7 +370,6 @@ export default function ConnectTab(props: Props) {
     });
   }, [apps, query, streamFilter, ownerFilter, tagFilter, scopeFilter]);
 
-  const currentApp = apps.find((a) => a.id === appId) ?? null;
 
   /** Главная кнопка: одно действие на текущем шаге. Кнопка честно
    *  блокируется, когда действия нет или анализ уже идёт (гонка 0.30.0). */

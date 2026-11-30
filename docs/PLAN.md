@@ -277,7 +277,7 @@
 - [x] **4.1 Smoke вынесен в `desktop/electron/smoke.ts`** *(готово 30.11.2026)* и добавить шаги:
   клик «показать подавленные», «показать в скрипте» с прокруткой, заблокированная
   главная кнопка, «Настроить правило», переключатель секций, кнопки «К подключению».
-- [ ] **4.2 Включить `noUnusedLocals` и `noUnusedParameters`**, убрать мёртвый код;
+- [x] **4.2 `noUnusedLocals`/`noUnusedParameters` включены** *(готово 30.11.2026)*, убрать мёртвый код;
   строковые тесты, дублирующие поведенческие, удалить. Файлы:
   `desktop/tsconfig.json`, `test/desktop-ui.test.js`.
 - [ ] **4.3 Обновить `AGENTS.md` §9** (ветки и релиз — решение 1), `docs/PROJECT.md`,
@@ -297,6 +297,15 @@
 
 ### Журнал решений
 
+- 30.11.2026 — шаг 4.2. Флаги включены в `desktop/tsconfig.json` (28 нарушений). Удалён
+  мёртвый код: App.tsx — SEVERITIES/PLATFORMS (аудит D), ServerProfileId, ruleSearch/
+  ruleCat с фильтрами, categories, filteredRules, toggle, formatSize, exportXlsx (проп
+  onExportXlsx тоже убран из SummaryTab), импорт includes; main.ts — openQix вместе с
+  enigma/ws/buildEngineUrl/ENIGMA_SCHEMA (последний потребитель); вкладки — неиспользуемые
+  импорты, пропы-призраки ConnectTab (platform/onPlatform/onAppId/onAnalyze) из
+  деструктуризации, currentApp, onExportXlsx-проп. Из desktop-ui.test.js убраны
+  утверждения, продублированные render-тестами (fixitem--target/STYLES). tsc 0, 613/613,
+  smoke код 0. Полная вычистка строковых тестов требует render-тестов для App — вне этапа.
 - 30.11.2026 — шаг 4.1 (ветка `feature/6.4-verify`). runSmokeCheck (~760 строк) переехал
   в `desktop/electron/smoke.ts` (main.ts 2776 → 2014 строк); сигнатура
   `runSmokeCheck(win)`, main передаёт mainWindow; зависимости (analyze, ALL_RULES/CATEGORIES,

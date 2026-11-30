@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisResult, Finding } from '../types.js';
-import { highlightScript, type Token } from '../qlisense-highlight.js';
+import { highlightScript } from '../qlisense-highlight.js';
 import { includeKey, parseIncludeLines } from '../../../src/extract/includes.js';
 import ScriptView from '../components/ScriptView.js';
 import RepoSyncCard from '../components/RepoSyncCard.js';

@@ -8,11 +8,11 @@
  * главные проблемы группы → потоки и лишние данные → «что делать группе».
  * История прогонов и сравнение с базовой линией — свёрнутый блок внизу.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { aggregateGroup } from '../../../src/score/index.js';
 import { v2Info } from '../v2fallback.js';
 import { DOMAIN_ORDER, DOMAIN_LABELS } from '../../../src/rules/domains.js';
-import type { BatchItem, BatchTotals, Comparison, DomainId, HistoryRun } from '../types.js';
+import type { BatchItem, BatchTotals, Comparison, HistoryRun } from '../types.js';
 
 const DL = DOMAIN_LABELS as Record<string, string>;
 
@@ -21,7 +21,6 @@ type Props = {
   /** Сколько приложений на сервере (для показателя «проверено из …»). */
   appsCount: number;
   onExportCsv: () => void;
-  onExportXlsx: () => void;
   onPrintReport: (html: string) => void;
   history: HistoryRun[];
   comparison: Comparison | null;
@@ -43,7 +42,7 @@ function zoneOf(score: number): 'r' | 'y' | 'g' {
 
 export default function SummaryTab(props: Props) {
   const {
-    batch, appsCount, onGoConnect, onExportCsv, onExportXlsx, onPrintReport,
+    batch, appsCount, onGoConnect, onExportCsv, onPrintReport,
     history, comparison, onSaveHistory, onCompare, onLoadHistory,
     onAnalyzeApp,
   } = props;
@@ -521,7 +520,7 @@ export default function SummaryTab(props: Props) {
         <div className="card">
           <h3>Где больше всего лишних данных</h3>
           {group.wastedRating.length === 0 && <p className="muted small">Приложений с измеримым излишком нет.</p>}
-          {group.wastedRating.map((w, i) => (
+          {group.wastedRating.map((w) => (
             <div key={w.appId} style={{ marginBottom: 10 }}>
               <p style={{ margin: '0 0 4px' }}>{w.title} <b style={{ float: 'right' }}>{w.rows.toLocaleString('ru-RU')}</b></p>
               <div className="pbar"><i className="y" style={{ width: `${Math.round((w.rows / Math.max(1, group.wastedRating[0].rows)) * 100)}%` }} /></div>

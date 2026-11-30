@@ -385,14 +385,13 @@ test('ConnectTab: результат NTLM показывается рядом с
   assert.ok(CONNECT_TAB.includes('noteErr'), 'ошибка NTLM без красного оформления');
 });
 
-test('ScoreTab→RefactorTab: «Применить» передаёт правило, фокус доходит до вкладки', () => {
+test('ScoreTab→RefactorTab: «Применить» передаёт правило (подсветка — в render-тесте)', () => {
   const SCORE_TAB = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'tabs', 'ScoreTab.tsx'), 'utf8');
   const REFACTOR_TAB = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'tabs', 'RefactorTab.tsx'), 'utf8');
   assert.ok(SCORE_TAB.includes('onOpenRefactor(t.ruleId)'), '«Применить» не передаёт правило');
   assert.ok(APP.includes('setRefactorFocus(ruleId ?? null)'), 'App не запоминает правило для фокуса');
   assert.ok(APP.includes('focusRule={refactorFocus}'), 'фокус не передан в «Улучшенный скрипт»');
-  assert.ok(REFACTOR_TAB.includes('fixitem--target'), 'нет подсветки целевой правки');
-  assert.ok(STYLES.includes('.fixitem--target'), 'нет стиля подсветки');
+  // Подсветка цели и её стиль покрыты поведенчески в refactor-tab-render.test.js.
 });
 
 test('«Показать в Анализе» из «Формирования» — структурный фильтр по таблице', () => {

@@ -8,7 +8,7 @@
  *
  * Клик по паттерну открывает панель справа с выражением и списком мест.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { searchExpressions } from '../../../src/script/search.js';
 import { ALL_RULES } from '../../../src/rules/index.js';
 
@@ -196,7 +196,8 @@ export default function AnalysisTab(props: Props) {
   // Открытый паттерн — карточка корня проблемы справа.
   const [openPattern, setOpenPattern] = useState<Pattern | null>(null);
   const [sevFilter, setSevFilter] = useState<Set<Severity>>(new Set());
-  const [catFilter, setCatFilter] = useState<Set<string>>(new Set());
+  // Фильтр категории пока без сеттера: пользователь фильтрует по важности и поиску.
+  const [catFilter] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   // Структурный фильтр «Таблица: …» — из «Формирования» («Показать в Анализе»).
   const [tableF, setTableF] = useState<string | null>(null);

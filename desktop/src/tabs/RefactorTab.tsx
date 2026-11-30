@@ -14,8 +14,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRefactoredScript } from '../../../src/script/refactor.js';
 import ScriptView from '../components/ScriptView.js';
 import { computeScore } from '../../../src/score/index.js';
-import { formatScriptDetailed, formatScriptSections, formatRulesDoc, splitScriptSections } from '../../../src/script/format.js';
-import { highlightScript, type Token } from '../qlisense-highlight.js';
+import { formatScriptSections, formatRulesDoc, splitScriptSections } from '../../../src/script/format.js';
+import { highlightScript } from '../qlisense-highlight.js';
 import type { AnalysisResult, RefactorChange, RulesConfig } from '../types.js';
 
 type Props = {
