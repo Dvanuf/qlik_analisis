@@ -7,12 +7,14 @@
  * пишется причина.
  *
  * Пайплайн:
- *  1. Маскирование защищённых фрагментов (строки, комментарии, ///$tab,
- *     $(…), {<…>}) плейсхолдерами — п. 3.
+ *  1. Маскирование защищённых фрагментов (строки, комментарии, имена в
+ *     [скобках], ///$tab, $(…), {<…>}) плейсхолдерами — п. 3.
  *  2. Структурный проход: отступы по стеку блоков {type, line, depth}
  *     (п. 1–2), проверки типов END, незакрытых блоков, глубины.
  *  3. Проход операторов LOAD/SELECT: одно поле на строку, ведущие
- *     запятые, ключевые слова на уровне LOAD (п. 4–5).
+ *     запятые, ключевые слова на уровне LOAD (п. 4–5) — с предохранителем:
+ *     оператор перестраивается, только если код без комментариев и все
+ *     комментарии после перестройки те же; иначе он остаётся как есть.
  *  4. alignAs — выравнивание алиасов колонкой (п. 4.4, опция).
  *  5. Восстановление маскированных фрагментов.
  *
@@ -98,13 +100,9 @@ function maskProtected(text, warnings = []) {
     warnings.push(`Строка ${lineOf(text, start)}: не найден закрывающий «${closer}» — текст после этой позиции не считался защищённым (проверьте кавычку/комментарий)`);
     return true;
   };
-  // Внутри [скобок] «//» и «/*» — не комментарии: это часть содержимого
-  // (подключение [lib://…], имя поля со слэшами). Без этого «//» из
-  // lib:// глотал хвост строки, и в конце оператора появлялся лишний «;».
-  let bracket = 0;
   while (i < n) {
     const rest2 = text.slice(i, i + 2);
-    if (bracket === 0 && rest2 === '//') {
+    if (rest2 === '//') {
       // Строчный комментарий — только до конца строки: до фикса «//» глотал
       // весь остаток файла, и после первого комментария форматтер не видел
       // ни одного оператора (кнопка «Формат» честно сообщала «менять нечего»).
@@ -114,7 +112,7 @@ function maskProtected(text, warnings = []) {
       i = stop;
       continue;
     }
-    if (bracket === 0 && rest2 === '/*') {
+    if (rest2 === '/*') {
       const end = text.indexOf('*/', i + 2);
       const stop = end === -1 ? n : end + 2;
       if (stop === n && swallowGuard(i, '*/')) { out += '/'; i += 1; continue; }
@@ -123,6 +121,18 @@ function maskProtected(text, warnings = []) {
       continue;
     }
     const c = text[i];
+    if (c === '[') {
+      // Имя в [скобках] — единый фрагмент, как строка: «//» внутри него
+      // (lib://…), апостроф и запятые — часть имени, а не синтаксис.
+      // Заодно ключевые слова и запятые внутри имени не разбираются.
+      // Незакрытая скобка не маскируется — у неё нет конца.
+      const end = text.indexOf(']', i + 1);
+      if (end !== -1) {
+        out += push(text.slice(i, end + 1));
+        i = end + 1;
+        continue;
+      }
+    }
     if (c === "'" || c === '"') {
       let j = i + 1;
       while (j < n) {
@@ -164,8 +174,6 @@ function maskProtected(text, warnings = []) {
       continue;
     }
     out += c;
-    if (c === '[') bracket += 1;
-    else if (c === ']') bracket = Math.max(0, bracket - 1);
     i += 1;
   }
   return { text: out, fragments };
@@ -199,6 +207,8 @@ export function formatRulesDoc(opts = {}) {
     'Строки, комментарии, ///$tab, $(…), {<…>} не трогаются; зоны // fmt:off / fmt:on — без изменений.',
     extra.length ? `Дополнительные блоки пользователя: ${extra.join(', ')}.` : null,
     'Многострочные LOAD/SELECT: одно поле на строку, продолжение +1, FROM/RESIDENT/WHERE/GROUP BY/ORDER BY — на уровне LOAD.',
+    // Предохранитель этапа 6: правило должно быть видно в панели.
+    'Оператор LOAD/SELECT остаётся как есть (с предупреждением), если внутри него есть комментарий «//» или не подтверждено, что перестройка строк сохраняет смысл.',
     `Запятые в списке полей: ${comma} (commaStyle), вплотную к полю.`,
     opts.alignAs ? 'Алиасы «as [поле]» выравниваются колонкой.' : 'Алиасы «as [поле]» не выравниваются (alignAs выключен).',
     'Не уверен в разборе строки — строка остаётся как есть, добавляется предупреждение.',
@@ -236,27 +246,41 @@ export function formatScriptDetailed(src, opts = {}) {
   // исходная строка даёт один push, кроме схлопнутых пустых).
   const protectedOut = new Set();
   const out = [];
+  // Настоящий номер строки исходника для каждой строки masked-текста:
+  // плейсхолдер может содержать переводы строк (блок-комментарий, INLINE),
+  // и простой индекс после него отстаёт от реального номера.
+  const lineNos = [];
+  let srcLine = 1;
+  for (const rawLine of rawLines) {
+    lineNos.push(srcLine);
+    srcLine += (unmask(rawLine, fragments).match(/\n/g) ?? []).length + 1;
+  }
+  // emit пишет строку и запоминает её номер в исходнике — по нему
+  // reformatLoadStatements сообщает, какой оператор оставлен без изменений.
+  const outNo = [];
+  let lineNo = 0;
+  const emit = (text) => { out.push(text); outNo.push(lineNo); };
 
   for (let idx = 0; idx < rawLines.length; idx += 1) {
     const raw = rawLines[idx];
-    const lineNo = idx + 1;
+    lineNo = lineNos[idx];
     const plain = unmask(raw, fragments);
     // ///$tab — всегда в колонке 0 (п. 3.1).
-    if (/^\s*\/\/\/\$tab/i.test(plain)) { out.push(plain.replace(/^\s+/, '')); continue; }
+    if (/^\s*\/\/\/\$tab/i.test(plain)) { emit(plain.replace(/^\s+/, '')); continue; }
 
     // fmt:off / fmt:on (п. 3.2).
-    if (/\/\/\s*fmt:off/i.test(plain)) { protectedOut.add(out.length); out.push(raw.trimEnd()); fmtOff = true; continue; }
-    if (/\/\/\s*fmt:on/i.test(plain)) { protectedOut.add(out.length); out.push(raw.trimEnd()); fmtOff = false; continue; }
-    if (fmtOff) { protectedOut.add(out.length); out.push(raw.trimEnd()); continue; }
+    if (/\/\/\s*fmt:off/i.test(plain)) { protectedOut.add(out.length); emit(raw.trimEnd()); fmtOff = true; continue; }
+    if (/\/\/\s*fmt:on/i.test(plain)) { protectedOut.add(out.length); emit(raw.trimEnd()); fmtOff = false; continue; }
+    if (fmtOff) { protectedOut.add(out.length); emit(raw.trimEnd()); continue; }
 
     const line = strip(raw);
     const trimmed = line.trim();
-    if (!trimmed) { if (out.length && out[out.length - 1] !== '') out.push(''); continue; }
+    if (!trimmed) { if (out.length && out[out.length - 1] !== '') emit(''); continue; }
     const maskedLower = trimmed.toLowerCase();
     const lower = unmask(trimmed, fragments).toLowerCase();
 
     // WHEN — модификатор, отступ не даёт (п. 1.6).
-    if (WHEN_RE.test(lower)) { out.push(indentUnit.repeat(depth) + trimmed); continue; }
+    if (WHEN_RE.test(lower)) { emit(indentUnit.repeat(depth) + trimmed); continue; }
 
     if (BLOCK_END.test(lower)) {
       // П. 2.3: END не того типа — предупреждение, блок закрывается.
@@ -270,7 +294,7 @@ export function formatScriptDetailed(src, opts = {}) {
       }
       const closed = top ? stack.pop() : null;
       depth = closed ? closed.depth : Math.max(0, depth - 1);
-      out.push(indentUnit.repeat(depth) + trimmed);
+      emit(indentUnit.repeat(depth) + trimmed);
       continue;
     }
 
@@ -286,11 +310,11 @@ export function formatScriptDetailed(src, opts = {}) {
     if (BLOCK_MID.test(lower)) {
       // ELSE/ELSEIF — на уровне открывающего IF (п. 1.4).
       const base = stack.length ? stack[stack.length - 1].depth : Math.max(0, depth - 1);
-      out.push(indentUnit.repeat(base) + trimmed);
+      emit(indentUnit.repeat(base) + trimmed);
       continue;
     }
 
-    out.push(indentUnit.repeat(depth) + trimmed);
+    emit(indentUnit.repeat(depth) + trimmed);
 
     // Открывающие: IF — только оператор с THEN (п. 1.8); If( — функция.
     if (startRe.test(maskedLower) || (/^if\b/i.test(lower) && IF_OPERATOR.test(lower))) {
@@ -318,6 +342,8 @@ export function formatScriptDetailed(src, opts = {}) {
       commaStyle: opts.commaStyle === 'trailing' ? 'trailing' : 'leading',
       warnings,
       protectedOut,
+      outNo,
+      fragments,
     });
   }
 
@@ -351,20 +377,115 @@ function splitTopLevelCommas(s) {
   return parts;
 }
 
+/** Плейсхолдер маскированного фрагмента: \u0001N\u0001. */
+const PLACEHOLDER_RE = /\u0001(\d+)\u0001/g;
+
+/** Это комментарий: строчный или блочный. */
+function isCommentFragment(fragments, idx) {
+  const frag = fragments[idx] ?? '';
+  return frag.startsWith('//') || frag.startsWith('/*');
+}
+
+/**
+ * Код строк без комментариев: строчный — до конца строки, блочный — целиком.
+ * Именно так текст видит Qlik, поэтому эквивалентность проверяется по коду:
+ * поле, уехавшее в конец строки со строчным комментарием, из кода исчезает.
+ */
+function codeOnly(lines, fragments) {
+  return lines.map((line) => {
+    let out = '';
+    let last = 0;
+    for (const m of line.matchAll(PLACEHOLDER_RE)) {
+      if (!isCommentFragment(fragments, Number(m[1]))) continue;
+      out += line.slice(last, m.index);
+      if ((fragments[Number(m[1])] ?? '').startsWith('//')) return out;
+      last = m.index + m[0].length;
+    }
+    return out + line.slice(last);
+  }).join('\n');
+}
+
+/**
+ * Токены смысла: код, разбитый на слова, имена, числа и знаки. Различия
+ * только в пробелах и переводах строк не видны; строки, [скобки] и $(…)
+ * проходят как плейсхолдеры — единые токены.
+ */
+function meaningTokens(text) {
+  const out = [];
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    if (c === '\u0001') {
+      const m = /^\u0001\d+\u0001/.exec(text.slice(i, i + 16));
+      if (m) { out.push(m[0]); i += m[0].length; continue; }
+    }
+    if (c === '[') {
+      // Незамаскированная скобка (закрывающей нет) — до конца строки.
+      const e = text.indexOf('\n', i);
+      const stop = e === -1 ? n : e;
+      out.push(text.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (/\s/.test(c)) { i += 1; continue; }
+    const m = /^[A-Za-zА-Яа-яЁё_$#][\wА-Яа-яЁё$#]*|^\d+(?:\.\d+)?|^(?:<=|>=|<>|:=|\|\|)/.exec(text.slice(i));
+    if (m) { out.push(m[0].toLowerCase()); i += m[0].length; continue; }
+    out.push(c);
+    i += 1;
+  }
+  return out;
+}
+
+/** Комментарии набора строк по порядку — сравнивается, чтобы ни один не потерялся. */
+function commentIds(lines, fragments) {
+  const ids = [];
+  for (const line of lines) {
+    for (const m of line.matchAll(PLACEHOLDER_RE)) {
+      if (isCommentFragment(fragments, Number(m[1]))) ids.push(m[1]);
+    }
+  }
+  return ids.join(',');
+}
+
+/**
+ * Одинаковый ли смысл у двух наборов строк: тот же код без комментариев
+ * и те же комментарии. Единственное допустимое различие — «;» в самом конце.
+ */
+function sameMeaning(a, b, fragments) {
+  const ta = meaningTokens(codeOnly(a, fragments));
+  const tb = meaningTokens(codeOnly(b, fragments));
+  const extraSemi = tb.length === ta.length + 1 && tb[tb.length - 1] === ';';
+  if (!extraSemi && tb.length !== ta.length) return false;
+  const codes = extraSemi ? tb.slice(0, -1) : tb;
+  return ta.join('\u0000') === codes.join('\u0000')
+    && commentIds(a, fragments) === commentIds(b, fragments);
+}
+
 /**
  * Многострочные LOAD/SELECT: одно поле на строку, ведущие запятые,
  * ключевые слова — на уровне оператора, «;» в конце (п. 4–5).
  * Однострочные операторы не трогаются. Оператор с любой строкой из
  * protectedOut (зона fmt:off) копируется как есть — зона сильнее правил.
  *
- * @param {string[]} lines
- * @param {{ commaStyle: string, warnings: string[], protectedOut?: Set<number> }} opts
+ * Предохранитель (этап 6): перестройка строк склеивает строки оператора, и
+ * «//»-комментарий закрывает всё до конца склеенной строки — поле после
+ * комментария исчезало молча. Теперь оператор с комментарием «//» внутри
+ * не перестраивается, а результат любой перестройки сверяется с исходником
+ * по коду без комментариев; при расхождении оператор остаётся как был.
+ *
+ * @param {string[]} lines — строки после структурного прохода (маскированные)
+ * @param {{ commaStyle: string, warnings: string[], protectedOut?: Set<number>,
+ *   outNo: number[], fragments: string[] }} opts
  */
-function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut }) {
+function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, outNo, fragments }) {
   const out = [];
   let i = 0;
-  const endsStatement = (line) => /;\s*$/.test(line.trim());
   const startsStatement = (line) => /^(load|select)\b/i.test(line.trim());
+  const isTabMarker = (line) => /^\s*\/\/\/\$tab/i.test(line);
+  const code = (line) => codeOnly([line], fragments);
+  const hasLineComment = (line) => [...line.matchAll(PLACEHOLDER_RE)]
+    .some((m) => (fragments[Number(m[1])] ?? '').startsWith('//'));
 
   while (i < lines.length) {
     const line = lines[i];
@@ -372,20 +493,27 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut }) {
     const base = line.length - line.trimStart().length;
     const indent = line.slice(0, base);
     let j = i;
-    const body = [];
     let isProtected = false;
-    while (j < lines.length && j - i <= 200) {
-      body.push(lines[j].trim());
+    let closed = false;
+    const body = [];
+    while (j < lines.length) {
+      // Маркер вкладки начинается с «///» — это комментарий, оператор им не заканчивается.
+      if (j > i && isTabMarker(lines[j])) { j -= 1; break; }
       if (protectedOut?.has(j)) isProtected = true;
-      if (endsStatement(lines[j])) break;
+      body.push(lines[j].trim());
+      // Конец оператора — «;» в коде строки: хвостовой комментарий после него не мешает.
+      if (/;\s*$/.test(code(lines[j]))) { closed = true; break; }
       j += 1;
     }
-    // Зона fmt:off сильнее: оператор внутри зоны не перестраивается.
-    if (isProtected) {
-      for (let k = i; k <= j; k += 1) out.push(lines[k]);
-      i = j + 1;
-      continue;
-    }
+    if (j >= lines.length) j = lines.length - 1;
+    const orig = lines.slice(i, j + 1);
+    const keep = (note) => {
+      out.push(...orig);
+      if (note) warnings.push(`Строки ${outNo[i]}–${outNo[j]}: ${note}`);
+    };
+    if (isProtected) { keep(null); i = j + 1; continue; }
+    if (!closed) { keep('в операторе LOAD/SELECT нет «;» — он оставлен как есть'); i = j + 1; continue; }
+
     const text = body.join(' ')
       // Склейка строк даёт артефакт « запятая» (перенос перед запятой):
       // это наш собственный пробел — убираем всегда.
@@ -393,11 +521,16 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut }) {
     // Однострочный оператор разбираем, только если в нём есть поля
     // (хотя бы одна запятая): «LOAD * FROM x;» остаётся как есть.
     const single = body.length === 1 && !/^\s*(?:load|select)\b[^,]*,/i.test(text);
-    if (single) {
-      for (let k = i; k <= j; k += 1) out.push(lines[k]);
+    if (single) { keep(null); i = j + 1; continue; }
+
+    // Комментарий «//» внутри оператора (не после завершающего «;»):
+    // после склейки строк он закрыл бы всё до конца строки. Не трогаем.
+    if (orig.slice(0, -1).some(hasLineComment)) {
+      keep('LOAD/SELECT не переформатирован, чтобы не изменить смысл: внутри оператора есть комментарий «//»');
       i = j + 1;
       continue;
     }
+
     const kwMatch = LOAD_KEYWORD_SPLIT.exec(text);
     let head = text;
     let tailParts = [];
@@ -407,22 +540,31 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut }) {
     }
     const fieldsPart = head.replace(/^(load|select)\b/i, '').trim().replace(/[;,]+$/, '');
     const fields = fieldsPart ? splitTopLevelCommas(fieldsPart) : [];
-    out.push(`${indent}LOAD`);
+    const fresh = [];
+    fresh.push(`${indent}LOAD`);
     fields.forEach((f, k) => {
       const field = f.trim();
       if (!field) return;
       const first = k === 0;
       if (commaStyle === 'leading') {
-        out.push(`${first ? `${indent} ` : `${indent},`}${field}`);
+        fresh.push(`${first ? `${indent} ` : `${indent},`}${field}`);
       } else {
-        out.push(`${indent} ${field}${k < fields.length - 1 ? ',' : ''}`);
+        fresh.push(`${indent} ${field}${k < fields.length - 1 ? ',' : ''}`);
       }
     });
-    for (const part of tailParts) out.push(`${indent}${part.trim()}`);
-    const lastIdx = out.length - 1;
-    if (!/;\s*$/.test(out[lastIdx])) out[lastIdx] = `${out[lastIdx]};`;
+    for (const part of tailParts) fresh.push(`${indent}${part.trim()}`);
+    const lastIdx = fresh.length - 1;
+    if (!/;\s*$/.test(code(fresh[lastIdx]))) fresh[lastIdx] = `${fresh[lastIdx]};`;
+
+    // Предохранитель: перестройка обязана сохранить код и комментарии.
+    if (!sameMeaning(orig, fresh, fragments)) {
+      keep('LOAD/SELECT не переформатирован: не подтверждено, что перестройка строк не меняет смысл оператора');
+      i = j + 1;
+      continue;
+    }
+    out.push(...fresh);
     if (!tailParts.length) {
-      warnings.push(`Строки ${i + 1}–${j + 1}: в LOAD нет FROM/RESIDENT — проверьте оператор`);
+      warnings.push(`Строки ${outNo[i]}–${outNo[j]}: в LOAD нет FROM/RESIDENT — проверьте оператор`);
     }
     i = j + 1;
   }
@@ -434,7 +576,8 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut }) {
  * (п. 4.4). Строки вне рядов не трогаются.
  */
 function alignAsLines(lines) {
-  const AS = /^(.*[^\s])\s+([Aa][Ss])\s+(\[.*\]|".*"|'.*'|[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё]*)\s*([;,]?)$/;
+  // Плейсхолдер — замаскированное имя в [скобках] или строка: алиас может быть и таким.
+  const AS = /^(.*[^\s])\s+([Aa][Ss])\s+(\u0001\d+\u0001|\[.*\]|".*"|'.*'|[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё]*)\s*([;,]?)$/;
   let i = 0;
   while (i < lines.length) {
     if (!AS.test(lines[i])) { i += 1; continue; }

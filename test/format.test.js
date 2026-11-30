@@ -1,9 +1,55 @@
 /**
  * Форматирование скрипта: отступы управляющих конструкций, чистка пробелов.
+ *
+ * Главная гарантия (этап 6): форматтер не меняет смысл скрипта. Её проверяет
+ * independent-функция meaningOf — собственный разбор «код без комментариев
+ * и пробелов», не использующий внутренности форматтера.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { formatScript, formatScriptDetailed, formatScriptSections, splitScriptSections, formatRulesDoc, MAX_PROTECT_LINES } from '../src/script/format.js';
+
+/**
+ * Смысл скрипта одним текстом: убраны комментарии и все пробелы вне строк
+ * и [скобок]; вне строк и скобок регистр не важен. Строки и [скобки]
+ * передаются как есть — поэтому виден и разрыв имени в [скобках], и
+ * сворачивание INLINE-таблицы в одну строку.
+ */
+function meaningOf(src) {
+  const s = String(src ?? '').replace(/\r\n?/g, '\n');
+  let out = '';
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    if (c === '/' && s[i + 1] === '/') { while (i < n && s[i] !== '\n') i += 1; continue; }
+    if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e === -1 ? n : e + 2; continue; }
+    if (c === "'" || c === '"' || c === '`') {
+      const q = c;
+      let j = i + 1;
+      while (j < n) {
+        if (s[j] === q) { if (s[j + 1] === q) { j += 2; continue; } j += 1; break; }
+        j += 1;
+      }
+      out += s.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (c === '[') { const e = s.indexOf(']', i + 1); const j = e === -1 ? n : e + 1; out += s.slice(i, j); i = j; continue; }
+    if (/\s/.test(c)) { i += 1; continue; }
+    out += c.toLowerCase();
+    i += 1;
+  }
+  return out;
+}
+
+/** Форматтер сохранил смысл — иначе тест падает с указанием, на каком скрипте. */
+function assertSameMeaning(src, what) {
+  const r = formatScriptDetailed(src, {});
+  assert.equal(meaningOf(r.script), meaningOf(src), `${what}: форматтер изменил смысл скрипта`);
+  return r;
+}
 
 test('formatScript: вложенность SUB/FOR/IF и обратный выход', () => {
   const src = [
@@ -118,12 +164,15 @@ test('formatScript: строчный комментарий не глотает 
   assert.ok(out.includes(' issue_key\n,parent_key;'), 'поля LOAD перестроены (первое — без запятой)');
   assert.ok(out.includes('// 1. Забираем сырые данные'), 'комментарий сохранён');
   assert.ok(out.includes('///$tab') === false, 'лишнего нет');
-  // ///$tab остаётся в колонке 0; inline-комментарий не теряется при
-  // перестроении (может уехать на свою строку с ведущей запятой — текст цел).
-  const withTab = formatScript("///$tab 01_ Данные\nRaw:\nLOAD a, // хвостовой комментарий\n b\nRESIDENT S;");
-  assert.ok(withTab.split('\n')[0] === '///$tab 01_ Данные', '///$tab в колонке 0');
-  assert.ok(withTab.includes('// хвостовой комментарий'), 'inline-комментарий сохранён');
-  assert.ok(withTab.includes(' b\nRESIDENT S;'), 'поля после комментария разбираются');
+  // ///$tab остаётся в колонке 0. Оператор с комментарием «//» внутри не
+  // перестраивается: раньше поле после комментария склеивалось с ним в одну
+  // строку и исчезало — и эта порча была закреплена здесь как «норма».
+  const withTab = formatScriptDetailed("///$tab 01_ Данные\nRaw:\nLOAD a, // хвостовой комментарий\n b\nRESIDENT S;", {});
+  assert.equal(withTab.script.split('\n')[0], '///$tab 01_ Данные', '///$tab в колонке 0');
+  assert.ok(withTab.script.includes('// хвостовой комментарий'), 'комментарий сохранён');
+  assert.equal(meaningOf(withTab.script), meaningOf("///$tab 01_ Данные\nRaw:\nLOAD a, // хвостовой комментарий\n b\nRESIDENT S;"), 'смысл сохранён');
+  assert.ok(withTab.script.includes('\nb\nRESIDENT S;'), 'поле b осталось кодом, а не текстом комментария');
+  assert.ok(withTab.warnings.some((w) => w.includes('внутри оператора есть комментарий')), 'предупреждение называет причину');
 });
 
 test('formatScript: незакрытая кавычка не слепит остаток файла (предохранитель)', () => {
@@ -256,4 +305,132 @@ test('formatScript: запятые внутри функций не режут �
   // FROM с lib:// — хвост цел: один «;», подключение не «съедено».
   const lib = formatScriptDetailed('T:\nLOAD a\nFROM [lib://Data/x.qvd];', {});
   assert.ok(lib.script.trimEnd().endsWith('FROM [lib://Data/x.qvd];'), 'lib:// в FROM — без артефактов');
+});
+
+/* ── Этап 6, шаг 1.1: форматтер не меняет смысл скрипта ─────────────────
+ * Регрессии найдены на реальном скрипте пользователя (1088 строк, 0.27.2–0.37.0):
+ * терялись поля после комментария, фильтр WHERE, «;», рвались имена в [скобках].
+ */
+
+const fixture = new URL('./fixtures/format-risky.qvs', import.meta.url);
+
+test('formatScript: имена в [скобках] не рвутся — запятая, апостроф, два пробела, «from» в имени', () => {
+  const r = formatScriptDetailed("Names:\nLOAD [Date from], [Date to], Amount,\n  [It's  a name]\nFROM x;", {});
+  // Раньше «[Date from]» рвался на «[Date from, [Date to]…» и поля терялись.
+  assert.equal(r.script, "Names:\nLOAD\n [Date from]\n,[Date to]\n,Amount\n,[It's  a name]\nFROM x;");
+  assert.deepEqual(r.warnings, []);
+  assertSameMeaning("Names:\nLOAD [Date from], [Date to], Amount,\n  [It's  a name]\nFROM x;", 'скобки-имена');
+});
+
+test('formatScript: INLINE-таблица не сворачивается в одну строку', () => {
+  const src = 'Cal:\nLOAD * INLINE [\na, b\n1, 2\n3, 4\n];';
+  assert.equal(formatScriptDetailed(src, {}).script, src);
+  assertSameMeaning(src, 'INLINE');
+});
+
+test('formatScript: LOAD * в несколько строк не разделяется на «поля»', () => {
+  const r = assertSameMeaning('X:\nLOAD *\nRESIDENT Y;', 'LOAD *');
+  assert.ok(r.script.includes(' *'), 'звёздочка на месте');
+  assert.ok(r.script.includes('RESIDENT Y;'));
+});
+
+test('formatScript: комментарий внутри LOAD — оператор оставлен как есть, с предупреждением и номерами строк', () => {
+  const src = 'T1:\nLOAD\n  a,\n  // комментарий между полями\n  b\nFROM x;\nT2:\nLOAD a, b\nFROM y;';
+  const r = formatScriptDetailed(src, {});
+  // Раньше «b» склеивался с комментарием и исчезал из кода.
+  assert.ok(r.script.includes('b\nFROM x;'), 'поле после комментария осталось кодом');
+  assert.ok(r.script.includes('// комментарий между полями'), 'комментарий сохранён');
+  assert.equal(r.warnings.length, 1);
+  assert.ok(r.warnings[0].startsWith('Строки 2–6:'), `номера строк исходника: ${r.warnings[0]}`);
+  assert.ok(r.warnings[0].includes('внутри оператора есть комментарий'), r.warnings[0]);
+  assert.ok(r.script.includes('T2:\nLOAD\n a\n,b\nFROM y;'), 'следующий оператор отформатирован');
+  assertSameMeaning(src, 'комментарий внутри LOAD');
+});
+
+test('formatScript: закомментированные поля над живым полем не глотают его', () => {
+  const src = 'T4:\nLOAD\n  a,\n//  закомментированное поле,\n//  ещё одно,\n  d\nFROM x;';
+  const r = formatScriptDetailed(src, {});
+  assert.ok(/\nd\nFROM x;/.test(r.script), 'живое поле d осталось');
+  assert.ok(r.script.includes('//  закомментированное поле,'), 'закомментированное не воскрешено');
+  assertSameMeaning(src, 'закомментированные поля');
+});
+
+test('formatScript: фильтр WHERE с комментариями не теряется', () => {
+  const src = "W:\nLOAD a, b\nFROM t\nWhere\n//   Num(Floor(\"x\"))  >=45658 and\n SubField(issue_key,'-',1) >0\n//and time_spent_hours>0\n ;";
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes("SubField(issue_key,'-',1) >0"), 'условие на месте');
+  assert.ok(r.script.trimEnd().endsWith(';'), 'точка с запятой на месте');
+  assertSameMeaning(src, 'WHERE с комментариями');
+});
+
+test('formatScript: комментарий после «;» относится к законченномому оператору', () => {
+  const src = 'A:\nLOAD a, b FROM t; // таблица A\nB:\nLOAD c, d FROM u;\nSTORE B INTO [u.qvd];';
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes('FROM t; // таблица A'), 'комментарий при своём операторе');
+  assert.ok(r.script.includes('STORE B INTO [u.qvd];'));
+  assert.deepEqual(r.warnings, []);
+  assertSameMeaning(src, 'комментарий после точки с запятой');
+});
+
+test('formatScript: LOAD перед SQL SELECT не «проглатывает» SQL и не теряет «;»', () => {
+  const src = 'Raw:\nLOAD\n  id,\n  amt;\nSQL SELECT `id`, `amt`\nFROM db.tbl;';
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes('\n id\n,amt;\nSQL SELECT `id`, `amt`\nFROM db.tbl;'), r.script);
+  assertSameMeaning(src, 'LOAD + SQL SELECT');
+});
+
+test('formatScript: LOAD длиннее 200 строк не обрывается', () => {
+  const fields = Array.from({ length: 250 }, (_, i) => (i < 249 ? `f${i + 1},` : `f${i + 1}`));
+  const src = `Big:\nLOAD\n${fields.join('\n')}\nFROM x;\nSTORE Big INTO [big.qvd];`;
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes('\n f1\n,f2\n,f3\n'), 'перестроен с начала');
+  assert.ok(r.script.includes('\n,f250\nFROM x;\nSTORE Big INTO [big.qvd];'), 'и до конца, STORE на месте');
+  assert.equal(r.warnings.length, 0, JSON.stringify(r.warnings));
+  assertSameMeaning(src, '250 полей');
+});
+
+test('formatScript: незакрытая скобка «[» не маскирует остаток файла', () => {
+  const broken = "T:\nLOAD a, [it is broken, b\nFROM x;\nU:\nLOAD c, d\nRESIDENT R;";
+  const r = formatScriptDetailed(broken, {});
+  // Скобка не закрыта — как имя не маскируется, запятая внутри неё режет как обычно.
+  assert.ok(r.script.includes(",[it is broken, b\nFROM x;"), r.script);
+  assert.ok(r.script.includes('U:\nLOAD\n c\n,d\nRESIDENT R;'), 'следующий оператор отформатирован');
+  // Смысл здесь не сверяем: на незакрытой скобке оракул сам считает «всё до
+  // конца файла — имя в скобках» и видит пробел после LOAD как изменение.
+  // Незакрытая скобка с апострофом внутри = незакрытая строка: в длинном файле
+  // срабатывает предохранитель, остаток форматирования не теряется.
+  const filler = Array.from({ length: MAX_PROTECT_LINES + 20 }, (_, i) => `// строка ${i}`).join('\n');
+  const long = `T:\nLOAD a, [it's broken, b\nFROM x;\n${filler}\nU:\nLOAD c, d\nRESIDENT R;`;
+  const lr = formatScriptDetailed(long, {});
+  assert.ok(lr.warnings.some((w) => w.includes('не найден закрывающий')), JSON.stringify(lr.warnings));
+  assert.ok(lr.script.includes('U:\nLOAD\n c\n,d\nRESIDENT R;'), 'оператор после сломанной строки отформатирован');
+  assert.ok(lr.script.trimEnd().endsWith('RESIDENT R;'), 'конец файла на месте');
+});
+
+test('formatScript: alignAs работает и с именем в [скобках]', () => {
+  const r = formatScriptDetailed('LOAD\n    A as [Дата],\n    LongName as [Месяц]\nFROM x;', { alignAs: true });
+  const lines = r.script.split('\n');
+  assert.equal(lines[1].indexOf(' as '), lines[2].indexOf(' as '), r.script);
+  assertSameMeaning('LOAD\n    A as [Дата],\n    LongName as [Месяц]\nFROM x;', 'alignAs + скобки');
+});
+
+test('formatScript: фикстура рискованных шаблонов — смысл сохранён целиком и по секциям', () => {
+  const src = readFileSync(fixture, 'utf8');
+  const r = formatScriptDetailed(src, {});
+  assert.equal(meaningOf(r.script), meaningOf(src), 'полный формат изменил смысл фикстуры');
+  assert.ok(r.warnings.length > 0, 'рискованные места названы предупреждениями');
+  const secs = splitScriptSections(src);
+  assert.equal(secs.length, 4);
+  for (const s of secs) {
+    const out = formatScriptSections(src, {}, new Set([s.name])).script;
+    assert.equal(meaningOf(out), meaningOf(src), `формат секции «${s.name}» изменил смысл`);
+  }
+  assert.equal(formatScriptSections(src, {}, new Set(secs.map((s) => s.name))).script, r.script, 'все секции = полный формат');
+});
+
+test('formatScript: trailing-запятая перед «;» — оператор не перестроен, но смысл верен', () => {
+  const src = 'Trailing:\nLOAD a,\n  b,\n;';
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes('a,\nb,\n;'), r.script);
+  assertSameMeaning(src, 'висячая запятая');
 });
