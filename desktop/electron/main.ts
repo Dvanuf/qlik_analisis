@@ -414,6 +414,35 @@ async function runSmokeCheck(): Promise<void> {
           throw new Error(`Подсказки с несуществующими клавишами (Ctrl+11…): ${hotkeysParsed.tips}`);
         }
 
+        // «Применить» из «Оценки» (если есть правка с fix): вкладка
+        // «Улучшенный скрипт» открылась, целевая правка подсвечена.
+        const applyClick = await win.webContents.executeJavaScript(`
+          (function () {
+            return new Promise(function (resolve) {
+              var btns = Array.prototype.filter.call(document.querySelectorAll('button'), function (b) { return b.textContent === 'Применить'; });
+              if (!btns.length) { resolve(JSON.stringify({ skipped: true })); return; }
+              btns[0].click();
+              setTimeout(function () {
+                var active = document.querySelector('.nav-item.is-active .nav-item__label');
+                resolve(JSON.stringify({
+                  skipped: false,
+                  active: active ? active.textContent : '',
+                  target: !!document.querySelector('.fixitem--target'),
+                }));
+              }, 400);
+            });
+          })()
+        `);
+        const applyParsed = JSON.parse(String(applyClick)) as { skipped?: boolean; active?: string; target?: boolean };
+        if (!applyParsed.skipped) {
+          if (!String(applyParsed.active).includes('Улучшенный')) {
+            throw new Error(`«Применить» не открыло «Улучшенный скрипт»: активна «${applyParsed.active}»`);
+          }
+          if (!applyParsed.target) {
+            throw new Error('«Применить» не подсветило правку в перечне');
+          }
+        }
+
         const scoreShotDir = app.isPackaged
           ? resolve(app.getPath('userData'), 'qa-smoke')
           : resolve(app.getAppPath(), 'out');
@@ -753,6 +782,7 @@ async function runSmokeCheck(): Promise<void> {
         }
 
         console.log('SMOKE OK', JSON.stringify({
+          applyClicked: applyParsed.skipped ? false : true,
           electron: process.versions.electron,
           chrome: process.versions.chrome,
           node: process.versions.node,

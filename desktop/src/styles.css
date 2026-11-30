@@ -778,6 +778,10 @@ p.small, .small { font-size: 0.75rem; }
 .toast.err { background: var(--danger); color: #fff; }
 /* Тост с переходом (ошибка ⟳): клик открывает «Подключение». */
 .toast--go { cursor: pointer; text-decoration: underline; }
+/* Правка, на которую указали из «Оценки»: стойкая рамка цели + короткая вспышка. */
+.fixitem--target { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+@keyframes fixitem-flash { 0% { background: color-mix(in srgb, var(--brand) 25%, transparent); } 100% { background: transparent; } }
+.fixitem--flash { animation: fixitem-flash 1.2s ease-out 2; }
 .toast.err::before { color: #fff; }
 
 /* --- легенда и мелочи --- */

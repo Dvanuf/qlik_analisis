@@ -27,7 +27,7 @@ type Props = {
   /** Перейти в «Анализ» с фильтром по правилу. */
   onOpenAnalysis: (ruleId: string) => void;
   /** Перейти в «Улучшенный скрипт» (правка уже включена). */
-  onOpenRefactor: () => void;
+  onOpenRefactor: (ruleId?: string) => void;
   /** Проанализировать приложение из группы. */
   onAnalyzeApp: (appId: string) => void;
   /** Переход к «Подключению» из пустого состояния (аудит B3). */
@@ -408,7 +408,8 @@ export default function ScoreTab(props: Props) {
                   className="small"
                   onClick={() => {
                     onNote(`Правка «${t.title}» включена во вкладке «Улучшенный скрипт» — проверьте и экспортируйте .qvs`);
-                    onOpenRefactor();
+                    // Правка подсвечивается в перечне «Улучшенного скрипта».
+                    onOpenRefactor(t.ruleId);
                   }}
                 >
                   Применить

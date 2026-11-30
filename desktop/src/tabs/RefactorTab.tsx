@@ -10,7 +10,7 @@
  * Ответ ИИ никогда не применяется автоматически и показывается отдельным
  * источником: скрипт уходит провайдеру только после нажатия кнопки.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildRefactoredScript } from '../../../src/script/refactor.js';
 import ScriptView from '../components/ScriptView.js';
 import { computeScore } from '../../../src/score/index.js';
@@ -26,6 +26,8 @@ type Props = {
   onGoConnect?: () => void;
   /** Настройки правил — источник раздела formatting. */
   rulesConfig?: RulesConfig | null;
+  /** Правка, на которую указали из «Оценки» («Применить»): подсветить и прокрутить. */
+  focusRule?: string | null;
 };
 
 /** Ответ IPC core:ai-refactor. */
@@ -49,7 +51,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 export default function RefactorTab(props: Props) {
-  const { analysis, onNote, rulesConfig, onGoConnect } = props;
+  const { analysis, onNote, rulesConfig, onGoConnect, focusRule } = props;
   const script = analysis?.script ?? '';
 
   // Выключенные правки: чекбоксы пересобирают предложенную версию.
@@ -82,6 +84,21 @@ export default function RefactorTab(props: Props) {
     },
     [script, analysis, off],
   );
+
+  // Правка, на которую указали из «Оценки»: первая с таким ruleId.
+  // Класс ставится при рендере (виден и без эффектов), прокрутка — эффектом.
+  const focusId = focusRule
+    ? (rules.changes.find((c) => c.ruleId === focusRule)?.id ?? null)
+    : null;
+  const focusItemRef = useRef<HTMLLabelElement | null>(null);
+  useEffect(() => {
+    if (!focusId || !focusItemRef.current) return;
+    focusItemRef.current.scrollIntoView({ block: 'center' });
+    // Короткая анимация поверх стойкой подсветки цели.
+    focusItemRef.current.classList.add('fixitem--flash');
+    const t = setTimeout(() => focusItemRef.current?.classList.remove('fixitem--flash'), 2500);
+    return () => { clearTimeout(t); focusItemRef.current?.classList.remove('fixitem--flash'); };
+  }, [focusId, rules.changes]);
 
   /** Находки с готовыми правками — только включённые: их и отправляем ИИ. */
   const fixFindings = useMemo(
@@ -326,7 +343,11 @@ export default function RefactorTab(props: Props) {
               Готовые правки дают правила R001, R003, R005 и R007; у этого приложения сработали {rules.changes.length}.
             </p>
             {rules.changes.map((c) => (
-              <label key={c.id} className="fixitem">
+              <label
+                key={c.id}
+                className={`fixitem${c.id === focusId ? ' fixitem--target' : ''}`}
+                ref={c.id === focusId ? focusItemRef : undefined}
+              >
                 <input
                   type="checkbox"
                   checked={!off.has(c.id)}

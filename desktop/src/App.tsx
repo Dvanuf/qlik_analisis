@@ -309,6 +309,9 @@ export default function App() {
   // Ошибка переанализа — постоянная панель (тост исчезает через 5 секунд,
   // а пользователь должен видеть, почему данные не обновились).
   const [reanalyzeError, setReanalyzeError] = useState<{ appId: string; message: string } | null>(null);
+  // Правка, на которую указали из «Оценки» («Применить»): «Улучшенный скрипт»
+  // подсвечивает её в перечне и прокручивает к ней.
+  const [refactorFocus, setRefactorFocus] = useState<string | null>(null);
   const [batch, setBatch] = useState<{ results: BatchItem[]; totals: BatchTotals } | null>(null);
   // Ход анализа одного приложения: какие этапы уже пройдены.
   const [analyzeStage, setAnalyzeStage] = useState<AnalyzeProgress | null>(null);
@@ -1239,7 +1242,7 @@ export default function App() {
             setAnalysisFilter(ruleId);
             setTab('analysis');
           }}
-          onOpenRefactor={() => setTab('refactor')}
+          onOpenRefactor={(ruleId?: string) => { setRefactorFocus(ruleId ?? null); setTab('refactor'); }}
           onAnalyzeApp={(id) => void analyzeAppById(id)}
           onPrintReport={(html) => void printScoreReport(html)}
           onGoConnect={() => setTab('connect')}
@@ -1396,6 +1399,7 @@ export default function App() {
           onNote={showToast}
           rulesConfig={rulesConfig}
           onGoConnect={() => setTab('connect')}
+          focusRule={refactorFocus}
         />
       )}
       </div>
