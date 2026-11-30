@@ -334,24 +334,37 @@ test('formatScript: LOAD * в несколько строк не разделя�
   assert.ok(r.script.includes('RESIDENT Y;'));
 });
 
-test('formatScript: комментарий внутри LOAD — оператор оставлен как есть, с предупреждением и номерами строк', () => {
+test('formatScript: комментарий на своей строке внутри LOAD — перестройка с сохранением комментария', () => {
   const src = 'T1:\nLOAD\n  a,\n  // комментарий между полями\n  b\nFROM x;\nT2:\nLOAD a, b\nFROM y;';
   const r = formatScriptDetailed(src, {});
-  // Раньше «b» склеивался с комментарием и исчезал из кода.
-  assert.ok(r.script.includes('b\nFROM x;'), 'поле после комментария осталось кодом');
-  assert.ok(r.script.includes('// комментарий между полями'), 'комментарий сохранён');
-  assert.equal(r.warnings.length, 1);
-  assert.ok(r.warnings[0].startsWith('Строки 2–6:'), `номера строк исходника: ${r.warnings[0]}`);
-  assert.ok(r.warnings[0].includes('внутри оператора есть комментарий'), r.warnings[0]);
+  // Раньше (0.27.2–0.37.0) «b» склеивался с комментарием и исчезал из кода;
+  // в 1.1 такой оператор оставляли как есть; с 2.7 он перестраивается,
+  // а комментарий остаётся на своей строке между полями.
+  assert.ok(r.script.includes(' a\n// комментарий между полями\n,b\nFROM x;'), r.script);
+  assert.equal(r.warnings.length, 0, JSON.stringify(r.warnings));
   assert.ok(r.script.includes('T2:\nLOAD\n a\n,b\nFROM y;'), 'следующий оператор отформатирован');
   assertSameMeaning(src, 'комментарий внутри LOAD');
+});
+
+test('formatScript: комментарий на строке с кодом — оператор оставлен как есть, с предупреждением', () => {
+  // Склейка строк поместила бы хвостовой комментарий в середину поля —
+  // такие операторы не перестраиваются, предупреждение называет причину.
+  const src = 'T1:\nLOAD a, // хвостовой комментарий\n  b\nFROM x;\nT2:\nLOAD c, d\nFROM y;';
+  const r = formatScriptDetailed(src, {});
+  assert.ok(r.script.includes('LOAD a, // хвостовой комментарий'), 'исходные строки сохранены');
+  assert.equal(r.warnings.length, 1, JSON.stringify(r.warnings));
+  assert.ok(r.warnings[0].startsWith('Строки 2–4:'), `номера строк исходника: ${r.warnings[0]}`);
+  assert.ok(r.warnings[0].includes('комментарий «//» на строке с кодом'), r.warnings[0]);
+  assert.ok(r.script.includes('T2:\nLOAD\n c\n,d\nFROM y;'), 'следующий оператор отформатирован');
+  assertSameMeaning(src, 'комментарий на строке с кодом');
 });
 
 test('formatScript: закомментированные поля над живым полем не глотают его', () => {
   const src = 'T4:\nLOAD\n  a,\n//  закомментированное поле,\n//  ещё одно,\n  d\nFROM x;';
   const r = formatScriptDetailed(src, {});
-  assert.ok(/\nd\nFROM x;/.test(r.script), 'живое поле d осталось');
+  assert.ok(/,d\nFROM x;/.test(r.script), 'живое поле d осталось');
   assert.ok(r.script.includes('//  закомментированное поле,'), 'закомментированное не воскрешено');
+  assert.ok(r.script.includes('//  ещё одно,'), 'второй комментарий сохранён');
   assertSameMeaning(src, 'закомментированные поля');
 });
 

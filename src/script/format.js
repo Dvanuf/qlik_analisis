@@ -208,7 +208,7 @@ export function formatRulesDoc(opts = {}) {
     extra.length ? `Дополнительные блоки пользователя: ${extra.join(', ')}.` : null,
     'Многострочные LOAD/SELECT: одно поле на строку, продолжение +1, FROM/RESIDENT/WHERE/GROUP BY/ORDER BY — на уровне LOAD.',
     // Предохранитель этапа 6: правило должно быть видно в панели.
-    'Оператор LOAD/SELECT остаётся как есть (с предупреждением), если внутри него есть комментарий «//» или не подтверждено, что перестройка строк сохраняет смысл.',
+    'Комментарий «//» на своей строке внутри LOAD/SELECT сохраняется на своей строке; оператор остаётся как есть (с предупреждением), если комментарий стоит на строке с кодом или не подтверждено, что перестройка строк сохраняет смысл.',
     `Запятые в списке полей: ${comma} (commaStyle), вплотную к полю.`,
     opts.alignAs ? 'Алиасы «as [поле]» выравниваются колонкой.' : 'Алиасы «as [поле]» не выравниваются (alignAs выключен).',
     'Не уверен в разборе строки — строка остаётся как есть, добавляется предупреждение.',
@@ -514,7 +514,13 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, out
     if (isProtected) { keep(null); i = j + 1; continue; }
     if (!closed) { keep('в операторе LOAD/SELECT нет «;» — он оставлен как есть'); i = j + 1; continue; }
 
-    const text = body.join(' ')
+    // Текст — только код строк: комментарий на своей строке не попадает
+    // в поля (2.7). Последняя строка целиком: хвостовой комментарий после
+    // «;» остаётся при своём операторе.
+    const text = orig
+      .map((line, idx) => (idx === orig.length - 1 ? line.trim() : code(line).trim()))
+      .filter((part, idx) => part && (idx === orig.length - 1 || code(orig[idx]).trim()))
+      .join(' ')
       // Склейка строк даёт артефакт « запятая» (перенос перед запятой):
       // это наш собственный пробел — убираем всегда.
       .replace(/[ \t]+,/g, ',');
@@ -523,12 +529,30 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, out
     const single = body.length === 1 && !/^\s*(?:load|select)\b[^,]*,/i.test(text);
     if (single) { keep(null); i = j + 1; continue; }
 
-    // Комментарий «//» внутри оператора (не после завершающего «;»):
-    // после склейки строк он закрыл бы всё до конца строки. Не трогаем.
-    if (orig.slice(0, -1).some(hasLineComment)) {
-      keep('LOAD/SELECT не переформатирован, чтобы не изменить смысл: внутри оператора есть комментарий «//»');
+    // Комментарий «//» внутри оператора (не после завершающего «;»).
+    // Хвостовой комментарий на строке кода — не перестраиваем: склейка
+    // строк поместит его в середину поля. Комментарий на своей строке —
+    // перестраиваем с сохранением комментария на своей строке (2.7).
+    if (orig.slice(0, -1).some((line) => hasLineComment(line) && code(line).trim())) {
+      keep('LOAD/SELECT не переформатирован, чтобы не изменить смысл: внутри оператора есть комментарий «//» на строке с кодом');
       i = j + 1;
       continue;
+    }
+    // Комментарии на своих строках: запоминаем, перед каким полем стоял каждый.
+    const innerComments = [];
+    let codeAcc = '';
+    for (const line of orig) {
+      if (!code(line).trim() && hasLineComment(line)) {
+        innerComments.push({ at: Number.POSITIVE_INFINITY, text: line.trim() });
+        continue;
+      }
+      codeAcc += ` ${code(line).trim()}`;
+      const part = codeAcc.replace(/^\s*(load|select)\b/i, '').replace(/[;,]+\s*$/, '').trim();
+      // Столько полей уже завершилось запятой: комментарий встаёт перед следующим.
+      const done = part.endsWith(',') ? splitTopLevelCommas(part.slice(0, -1)).length : Math.max(0, splitTopLevelCommas(part).length - 1);
+      // После FROM/RESIDENT/WHERE поля закончились: комментарий — в конец оператора.
+      const inTail = /\b(from|resident|where)\b/i.test(codeAcc);
+      for (const c of innerComments) if (c.at === Number.POSITIVE_INFINITY) c.at = inTail ? Number.POSITIVE_INFINITY : done;
     }
 
     const kwMatch = LOAD_KEYWORD_SPLIT.exec(text);
@@ -540,9 +564,19 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, out
     }
     const fieldsPart = head.replace(/^(load|select)\b/i, '').trim().replace(/[;,]+$/, '');
     const fields = fieldsPart ? splitTopLevelCommas(fieldsPart) : [];
+    const commentsAt = new Map();
+    for (const c of innerComments) {
+      if (!commentsAt.has(c.at)) commentsAt.set(c.at, []);
+      commentsAt.get(c.at).push(c.text);
+    }
+    const emitComments = (k) => {
+      for (const text of commentsAt.get(k) ?? []) fresh.push(text);
+      commentsAt.delete(k);
+    };
     const fresh = [];
     fresh.push(`${indent}LOAD`);
     fields.forEach((f, k) => {
+      emitComments(k);
       const field = f.trim();
       if (!field) return;
       const first = k === 0;
@@ -552,6 +586,8 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, out
         fresh.push(`${indent} ${field}${k < fields.length - 1 ? ',' : ''}`);
       }
     });
+    // Комментарии после последнего поля (перед FROM/RESIDENT и хвостом).
+    if (commentsAt.size) for (const texts of commentsAt.values()) fresh.push(...texts);
     for (const part of tailParts) fresh.push(`${indent}${part.trim()}`);
     const lastIdx = fresh.length - 1;
     if (!/;\s*$/.test(code(fresh[lastIdx]))) fresh[lastIdx] = `${fresh[lastIdx]};`;
@@ -564,7 +600,11 @@ function reformatLoadStatements(lines, { commaStyle, warnings, protectedOut, out
     }
     out.push(...fresh);
     if (!tailParts.length) {
-      warnings.push(`Строки ${outNo[i]}–${outNo[j]}: в LOAD нет FROM/RESIDENT — проверьте оператор`);
+      // Предзагрузка перед SQL SELECT: источник — сам SELECT, это норма.
+      const nextMeaningful = lines.slice(j + 1).find((line) => line.trim()) ?? '';
+      if (!/^sql\b/i.test(nextMeaningful.trim())) {
+        warnings.push(`Строки ${outNo[i]}–${outNo[j]}: в LOAD нет FROM/RESIDENT — проверьте оператор`);
+      }
     }
     i = j + 1;
   }
