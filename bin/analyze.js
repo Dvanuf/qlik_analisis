@@ -345,8 +345,7 @@ async function main() {
     console.log(result.patch.script);
   }
 
-  const failOn = args.failOn ?? 'none';
-  if (shouldFail(s.findings.bySeverity, failOn)) process.exit(1);
+  // JUnit пишется до выхода по порогу: CI должен получить отчёт и при провале.
   if (args.junit) {
     writeOut(resolve(args.junit), buildJUnitXml({
       appName: s.appName ?? target.app ?? 'app',
@@ -355,6 +354,8 @@ async function main() {
     }));
     console.log(`JUnit XML: ${resolve(args.junit)}`);
   }
+  const failOn = args.failOn ?? 'none';
+  if (shouldFail(s.findings.bySeverity, failOn)) process.exit(1);
 }
 
 main().catch((err) => {
