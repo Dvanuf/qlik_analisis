@@ -285,6 +285,24 @@ p.small, .small { font-size: 0.75rem; }
 .wizard .step.done .tx i, .wizard .step.current .tx i { color: var(--fw); }
 .wizard .step.current { border-radius: var(--r2); }
 
+/* --- Этап 1: список приложений — поиск, фильтры, выбранные (0.31.0 убрала
+   правила как «мёртвые», а разметка в ConnectTab осталась) --- */
+.combo { position: relative; min-width: 420px; max-width: 100%; }
+.combo .combo-input {
+  width: 100%; padding: 7px 9px; border: 1px solid var(--line);
+  border-radius: 6px; font-size: 0.8125rem; background: var(--panel); color: var(--text);
+}
+.combo-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.combo-filters select, .combo-filters input {
+  padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  font-size: 0.78125rem; background: var(--panel); color: var(--text);
+}
+.combo-selected { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.combo-selected .tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--accent-soft); border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 10px; font-size: 0.75rem;
+}
 
 /* --- Этап 1: чек-лист проверок подключения --- */
 .checklist { list-style: none; padding: 0; margin: 12px 0 0; font-size: 0.8125rem; }

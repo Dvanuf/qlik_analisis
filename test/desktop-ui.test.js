@@ -343,3 +343,17 @@ test('ConnectTab: карточка GitLab для авто-раскрытия в�
   assert.ok(CONNECT_TAB.includes('GitLab — включаемые файлы'), 'нет карточки GitLab');
   assert.ok(CONNECT_TAB.includes('glToken') && CONNECT_TAB.includes("type=\"password\""), 'токен не в password-поле');
 });
+
+test('ConnectTab: у каждого класса combo* из разметки есть правило в styles.css', () => {
+  // Регрессия 0.31.0: правила .combo* удалены как «мёртвые», разметка осталась —
+  // поиск приложения, фильтры и выбранные приложения потеряли оформление.
+  const CONNECT_TAB = readFileSync(resolve(HERE, '..', 'desktop', 'src', 'tabs', 'ConnectTab.tsx'), 'utf8');
+  const used = new Set([...CONNECT_TAB.matchAll(/className=["'`]([^"'`]*\bcombo[\w-]*[^"'`]*)["'`]/g)]
+    .flatMap((m) => m[1].split(/\s+/))
+    .filter((c) => c.startsWith('combo')));
+  assert.ok(used.size >= 4, `в разметке ожидались классы combo*, найдено: ${[...used].join(', ')}`);
+  for (const cls of used) {
+    const re = new RegExp(`\\.${cls}(?![\\w-])`);
+    assert.ok(re.test(STYLES), `в styles.css нет правила для .${cls}`);
+  }
+});
