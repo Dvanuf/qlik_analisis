@@ -340,6 +340,42 @@ async function runSmokeCheck(): Promise<void> {
           }
         }
 
+        // Горячие клавиши вкладок: Ctrl+2 и Ctrl+0 реально переключают вкладку
+        // (аудит B-группа: подсказки обещали клавиши, которых нет).
+        const hotkeys = await win.webContents.executeJavaScript(`
+          (function () {
+            return new Promise(function (resolve) {
+              var press = function (code) {
+                document.body.dispatchEvent(new KeyboardEvent('keydown', { code: code, ctrlKey: true, bubbles: true, cancelable: true }));
+              };
+              var active = function () {
+                var el = document.querySelector('.nav-item.is-active .nav-item__label');
+                return el ? el.textContent : '';
+              };
+              var out = { before: active() };
+              press('Digit2');
+              setTimeout(function () {
+                out.after2 = active();
+                press('Digit0');
+                setTimeout(function () {
+                  out.after0 = active();
+                  // Подсказка не обещает клавиши, которых нет («Ctrl+11» и т.п.).
+                  var tips = Array.prototype.map.call(document.querySelectorAll('.menu .nav-item'), function (b) { return b.getAttribute('title') || ''; });
+                  out.tips = tips.filter(function (t) { return /Ctrl\+\d\d/.test(t); }).length;
+                  resolve(JSON.stringify(out));
+                }, 150);
+              }, 150);
+            });
+          })()
+        `);
+        const hotkeysParsed = JSON.parse(String(hotkeys)) as { before: string; after2: string; after0: string; tips: number };
+        if (!hotkeysParsed.after2.includes('Сводный') || !hotkeysParsed.after0.includes('Подключение')) {
+          throw new Error(`Горячие клавиши вкладок не работают: было «${hotkeysParsed.before}», после Ctrl+2 — «${hotkeysParsed.after2}», после Ctrl+0 — «${hotkeysParsed.after0}»`);
+        }
+        if (hotkeysParsed.tips > 0) {
+          throw new Error(`Подсказки с несуществующими клавишами (Ctrl+11…): ${hotkeysParsed.tips}`);
+        }
+
         const scoreShotDir = app.isPackaged
           ? resolve(app.getPath('userData'), 'qa-smoke')
           : resolve(app.getAppPath(), 'out');

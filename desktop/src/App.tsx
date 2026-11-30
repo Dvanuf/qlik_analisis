@@ -163,6 +163,19 @@ const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
 ];
 const TAB_ORDER: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 
+/**
+ * Горячие клавиши вкладок — ровно те, что обрабатывает keydown ниже:
+ * Ctrl/Cmd+1…9 по TAB_ORDER, Ctrl/Cmd+0 — десятая. Вкладки после десятой
+ * клавиши не имеют (прошлые подсказки «Ctrl+11» вели в никуда).
+ */
+const TAB_HOTKEYS: Partial<Record<Tab, string>> = (() => {
+  const map: Partial<Record<Tab, string>> = {};
+  TAB_ORDER.slice(0, 9).forEach((id, i) => { map[id] = `Ctrl+${i + 1}`; });
+  if (TAB_ORDER.length >= 10) map[TAB_ORDER[9]] = 'Ctrl+0';
+  if (map.script) map.script += ' · Ctrl+F';
+  return map;
+})();
+
 /** Предзаполненные серверы: переключение Sense ↔ QlikView кнопкой, без ручного ввода. */
 const SERVER_PROFILES = [
   {
@@ -1130,7 +1143,6 @@ export default function App() {
                 </button>
                 <ul className="group__list" role="tablist">
                   {tabs.map((id) => {
-                    const i = TAB_ORDER.indexOf(id);
                     const cnt = id === 'analysis' && analysis ? analysis.summary.findings.total
                       : id === 'script' && scriptFindings ? scriptFindings
                       : id === 'refactor' && refactorCount ? refactorCount
@@ -1146,7 +1158,7 @@ export default function App() {
                           className={`nav-item${tab === id ? ' is-active' : ''}`}
                           onClick={() => setTab(id)}
                           data-badge={cnt != null ? '' : undefined}
-                          title={`${TAB_LABELS[id]}${cnt != null ? ` — ${cnt}` : ''} · Ctrl+${i === 9 ? 0 : i + 1}`}
+                          title={`${TAB_LABELS[id]}${cnt != null ? ` — ${cnt}` : ''}${TAB_HOTKEYS[id] ? ` · ${TAB_HOTKEYS[id]}` : ''}`}
                         >
                           {TAB_ICONS[id]}
                           <span className="nav-item__label nav-item__label--wrap">{TAB_LABELS[id]}</span>
