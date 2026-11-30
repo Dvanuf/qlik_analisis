@@ -278,8 +278,8 @@ export default function SummaryTab(props: Props) {
           <option value="all">Все владельцы</option>
           {options.owners.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
-        <select value={tagF} onChange={(e) => setTagF(e.target.value)} aria-label="Фильтр по тэгу">
-          <option value="all">Все тэги</option>
+        <select value={tagF} onChange={(e) => setTagF(e.target.value)} aria-label="Фильтр по тегу">
+          <option value="all">Все теги</option>
           {options.tags.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
         <button className={errorsOnly ? 'active' : ''} onClick={() => setErrorsOnly((v) => !v)}>

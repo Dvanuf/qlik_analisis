@@ -154,22 +154,27 @@ Todo-лист — это и есть отчёт о ходе работы: пол
 
 ## 9. Порядок релиза
 
+Работа ведётся в ветке `feature/<задача>` (решение 1, 30.11.2026; прямые коммиты
+в main запрещены). Перед релизом ветка вливается в `main` fast-forward.
+
 ```bash
 cd <проект>/desktop
-npm pkg set version=0.1.13
-npm run build
-npx electron-builder --win --x64 --config.win.target=nsis
-npx electron-builder --mac dmg zip
+npm pkg set version=<версия>               # ДО сборки: build-release берёт её из package.json
+ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron scripts/build-release.mjs
+env -u ELECTRON_RUN_AS_NODE QA_SMOKE=1 ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .
 
 cd ..
-npm test                                   # ядро
-cd desktop && npm run typecheck && npm run smoke
-cd .. && git add -A && git commit -m "release: v0.1.13" && git tag v0.1.13
-git push origin main --tags                # публикация на GitHub — обязательный шаг
+npm test                                   # ядро (node --test)
+cd desktop && ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron ./node_modules/typescript/bin/tsc --noEmit
+cd .. && git add <файлы шага>              # без слепого git add -A
+git commit && git push origin feature/<задача>
+git checkout main && git merge --ff-only feature/<задача>
+git tag v<версия> && git push origin main && git push origin v<версия>
 ```
 
-Затем: обновить `CHANGELOG.md`, `desktop/release/README.md`, прикрепить
-`.dmg`/`.exe`/`.zip` к GitHub Release (копии на рабочий стол не делаются).
+Затем: GitHub Release через API с тремя артефактами (`.exe`, `.dmg`, `.zip`;
+копии на рабочий стол не делаются), обновить `CHANGELOG.md`, `desktop/release/README.md`.
+Smoke при провале выходит с кодом 1 — затвор обязателен.
 
 **Публикация на GitHub обязательна.** Без `git push` версия остаётся только
 на этой машине: теги и исходники не появляются в репозитории, и восстановить

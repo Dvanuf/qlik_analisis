@@ -1003,7 +1003,7 @@ export default function App() {
   const appIdShort = analysis?.appId ?? appId;
   // Платформа из анализа: ядро определяет её по данным сервера или берёт выбор пользователя.
   const platformLabel = analysis?.summary?.platform
-    ? ({ 'qlik-sense': 'Qlik Sense', qlikview: 'QlikView', any: 'on-prem' } as Record<string, string>)[analysis.summary.platform]
+    ? ({ 'qlik-sense': 'Qlik Sense', qlikview: 'QlikView', any: 'локально' } as Record<string, string>)[analysis.summary.platform]
       ?? analysis.summary.platform
     : null;
 
@@ -1015,7 +1015,7 @@ export default function App() {
           {appTitle}
         </div>
         <span className="hint">
-          {platformLabel ?? 'on-prem'}{appIdShort ? ` · ${String(appIdShort).slice(0, 8)}…` : ''}
+          {platformLabel ?? 'локально'}{appIdShort ? ` · ${String(appIdShort).slice(0, 8)}…` : ''}
         </span>
         <div className="grow" />
         <div className="zoomer" role="group" aria-label="Размер шрифта">

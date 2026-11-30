@@ -180,7 +180,7 @@ export default function ScoreTab(props: Props) {
   const groupAvg = agg.avg == null ? null : Math.round(agg.avg);
   const groupRed = agg.zones.critical;
 
-  // Фильтры группы: поток / владелец / тэг.
+  // Фильтры группы: поток / владелец / тег.
   const [streamF, setStreamF] = useState('all');
   const [ownerF, setOwnerF] = useState('all');
   const [tagF, setTagF] = useState('all');
@@ -481,7 +481,7 @@ export default function ScoreTab(props: Props) {
               <option value="all">Все владельцы</option>
               {options.owners.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
-            <select value={tagF} onChange={(e) => setTagF(e.target.value)} aria-label="Фильтр по тэгу">
+            <select value={tagF} onChange={(e) => setTagF(e.target.value)} aria-label="Фильтр по тегу">
               <option value="all">Все теги</option>
               {options.tags.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
